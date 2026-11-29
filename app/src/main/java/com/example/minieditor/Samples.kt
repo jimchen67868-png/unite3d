@@ -674,6 +674,46 @@ GUNSHOW = {
 }
 SHORTLEN = { smg = 0.34, pistol = 0.22 }
 gunOn = false
+bodyShown = true
+
+-- the long gun on the back: how each kind looks (length, thickness, colours of the barrel part and of the receiver part)
+BACKLOOK = {
+  rifle   = { len = 0.95, th = 0.07, r1 = 0.17, g1 = 0.17, b1 = 0.19, r2 = 0.06, g2 = 0.06, b2 = 0.07, rl = 0.30 },
+  sniper  = { len = 1.25, th = 0.07, r1 = 0.24, g1 = 0.20, b1 = 0.12, r2 = 0.12, g2 = 0.12, b2 = 0.13, rl = 0.34 },
+  shotgun = { len = 0.85, th = 0.09, r1 = 0.28, g1 = 0.20, b1 = 0.12, r2 = 0.10, g2 = 0.10, b2 = 0.11, rl = 0.24 }
+}
+
+-- shows a long gun from the bag on the back (the first one that is not in the hands), or nothing when there is none
+function updateBackGun()
+  if P.sg1 == nil or P.sg2 == nil then return end
+  local look = nil
+  if slots ~= nil then
+    for i = 1, #slots do
+      local k = slots[i]
+      if k ~= nil and i ~= cur and BACKLOOK[k] ~= nil then
+        look = BACKLOOK[k]
+        break
+      end
+    end
+  end
+  if look == nil or not bodyShown then
+    P.sg1.opacity = 0
+    P.sg2.opacity = 0
+    return
+  end
+  P.sg1.opacity = 1
+  P.sg2.opacity = 1
+  P.sg1.sx = look.th
+  P.sg1.sy = look.len
+  P.sg1.sz = look.th + 0.01
+  P.sg1.r = look.r1
+  P.sg1.g = look.g1
+  P.sg1.b = look.b1
+  P.sg2.sy = look.rl
+  P.sg2.r = look.r2
+  P.sg2.g = look.g2
+  P.sg2.b = look.b2
+end
 
 function setGunVisible(on)
   gunOn = on
@@ -912,9 +952,11 @@ function carRide(dt)
     P.armR.opacity = o
     if P.handL ~= nil then P.handL.opacity = o end
     if P.handR ~= nil then P.handR.opacity = o end
-    for _, nm in ipairs({ "vest", "bootL", "bootR", "sg1", "sg2", "belt", "pouch" }) do
+    for _, nm in ipairs({ "vest", "bootL", "bootR", "belt", "pouch", "eyeL", "eyeR", "goggles", "sleeveL", "sleeveR" }) do
       if P[nm] ~= nil then P[nm].opacity = o end
     end
+    bodyShown = (o == 1)
+    updateBackGun()
   end
   setGunVisible(aiming and not fp)
   local vmWant = fp and not (aimLevel > 0 and W.scope == true)
@@ -2017,7 +2059,8 @@ function findParts()
     gun = find(n .. " gun"), g2 = find(n .. " g2"), g3 = find(n .. " g3"), g4 = find(n .. " g4"), g5 = find(n .. " g5"),
     g6 = find(n .. " g6"), g7 = find(n .. " g7"), handL = find(n .. " handL"), handR = find(n .. " handR"),
     s1 = find(n .. " s1"), s2 = find(n .. " s2"), s3 = find(n .. " s3"), s4 = find(n .. " s4"),
-    vest = find(n .. " vest"), bootL = find(n .. " bootL"), bootR = find(n .. " bootR"), sg1 = find(n .. " sg1"), sg2 = find(n .. " sg2"), belt = find(n .. " belt"), pouch = find(n .. " pouch")
+    vest = find(n .. " vest"), bootL = find(n .. " bootL"), bootR = find(n .. " bootR"), sg1 = find(n .. " sg1"), sg2 = find(n .. " sg2"), belt = find(n .. " belt"), pouch = find(n .. " pouch"),
+    eyeL = find(n .. " eyeL"), eyeR = find(n .. " eyeR"), goggles = find(n .. " goggles"), sleeveL = find(n .. " sleeveL"), sleeveR = find(n .. " sleeveR")
   }
 end
 
@@ -2056,6 +2099,7 @@ function walkPose(dt, moving, speed, aiming, pitch)
   P.armL.swing = base + lift + legAmp * 0.12 * s
   P.armR.swing = base + lift - legAmp * 0.12 * s
   setTilt(tiltS, aiming)
+  if updateBackGun ~= nil then updateBackGun() end   -- (only the player has it)
 end
 
 -- lying down when shot: the body tips over backwards and sinks to the ground
@@ -2649,9 +2693,11 @@ function update(dt)
     P.armR.opacity = o
     if P.handL ~= nil then P.handL.opacity = o end
     if P.handR ~= nil then P.handR.opacity = o end
-    for _, nm in ipairs({ "vest", "bootL", "bootR", "sg1", "sg2", "belt", "pouch" }) do
+    for _, nm in ipairs({ "vest", "bootL", "bootR", "belt", "pouch", "eyeL", "eyeR", "goggles", "sleeveL", "sleeveR" }) do
       if P[nm] ~= nil then P[nm].opacity = o end
     end
+    bodyShown = (o == 1)
+    updateBackGun()
     setGunVisible(o == 1)
   end
   local vmWant = fp and (not swimming) and (not self.dead) and not (aimLevel > 0 and W.scope == true)
@@ -2773,7 +2819,8 @@ function findParts()
     gun = find(n .. " gun"), g2 = find(n .. " g2"), g3 = find(n .. " g3"), g4 = find(n .. " g4"), g5 = find(n .. " g5"),
     g6 = find(n .. " g6"), g7 = find(n .. " g7"), handL = find(n .. " handL"), handR = find(n .. " handR"),
     s1 = find(n .. " s1"), s2 = find(n .. " s2"), s3 = find(n .. " s3"), s4 = find(n .. " s4"),
-    vest = find(n .. " vest"), bootL = find(n .. " bootL"), bootR = find(n .. " bootR"), sg1 = find(n .. " sg1"), sg2 = find(n .. " sg2"), belt = find(n .. " belt"), pouch = find(n .. " pouch")
+    vest = find(n .. " vest"), bootL = find(n .. " bootL"), bootR = find(n .. " bootR"), sg1 = find(n .. " sg1"), sg2 = find(n .. " sg2"), belt = find(n .. " belt"), pouch = find(n .. " pouch"),
+    eyeL = find(n .. " eyeL"), eyeR = find(n .. " eyeR"), goggles = find(n .. " goggles"), sleeveL = find(n .. " sleeveL"), sleeveR = find(n .. " sleeveR")
   }
 end
 
@@ -2812,6 +2859,7 @@ function walkPose(dt, moving, speed, aiming, pitch)
   P.armL.swing = base + lift + legAmp * 0.12 * s
   P.armR.swing = base + lift - legAmp * 0.12 * s
   setTilt(tiltS, aiming)
+  if updateBackGun ~= nil then updateBackGun() end   -- (only the player has it)
 end
 
 -- lying down when shot: the body tips over backwards and sinks to the ground
@@ -4693,6 +4741,12 @@ end
      * two arms, two legs and a rifle. The root keeps the name, the script and the collision; scripts swing the
      * arms and legs through the parts' "swing" value. Front of the person is -z, like the rest of the sample.
      */
+    /** A smooth body part (torso, arm, leg, head, helmet) from HumanMeshes; null if the editor cannot make the model file. */
+    private fun bodyModel(kind: String): ModelData? {
+        val provider = Builder.modelProvider ?: return null
+        return provider("human_" + kind + "_v1.obj") { HumanMeshes.get(kind).obj }
+    }
+
     private fun human(
         scene: Scene, name: String, x: Float, y: Float, z: Float, script: String,
         shirt: FloatArray, pants: FloatArray, helmet: FloatArray, isPlayer: Boolean = false
@@ -4717,32 +4771,60 @@ end
             Rig.bind(p, root)
             return p
         }
-        part("head", Shape.SPHERE, 0f, 0.74f, 0f, 0.30f, 0.33f, 0.30f, skin)
-        if (isPlayer) {
-            // short hair (the player has no helmet)
-            part("helm", Shape.SPHERE, 0f, 0.86f, 0.02f, 0.31f, 0.15f, 0.33f, helmet)
-        } else {
-            part("helm", Shape.SPHERE, 0f, 0.83f, 0f, 0.37f, 0.24f, 0.39f, helmet)
+        // a smooth body part: its real size comes from the mesh (times the factors); without the model it is a box or an ellipsoid
+        fun body(suffix: String, kind: String, fallback: Shape, dx: Float, dy: Float, dz: Float, fx: Float, fy: Float, fz: Float, color: FloatArray, ry: Float = 0f): SceneObject {
+            val d = HumanMeshes.get(kind).dims
+            val md = bodyModel(kind)
+            val p = if (md != null) scene.add(Shape.MODEL, md, name + " " + suffix) else scene.add(fallback, null, name + " " + suffix)
+            p.x = x + dx; p.y = y + dy; p.z = z + dz
+            p.sx = d[0] * fx; p.sy = d[1] * fy; p.sz = d[2] * fz
+            p.color = color
+            p.shadow = false
+            p.ry = ry
+            Rig.bind(p, root)
+            return p
         }
-        part("torso", Shape.CUBE, 0f, 0.30f, 0f, 0.50f, 0.60f, 0.28f, shirt)
-        part("vest", Shape.CUBE, 0f, 0.36f, 0f, 0.54f, 0.40f, 0.33f, vestCol)
+        body("head", "head", Shape.SPHERE, 0f, 0.72f, 0f, 1f, 1f, 1f, skin)
+        if (isPlayer) {
+            // short hair (the player has no helmet): a small cap on top of the head
+            body("helm", "helmet", Shape.SPHERE, 0f, 0.805f, 0.01f, 0.93f, 0.75f, 0.94f, helmet)
+            // the eyes
+            part("eyeL", Shape.SPHERE, -0.04f, 0.745f, -0.100f, 0.03f, 0.022f, 0.02f, floatArrayOf(0.08f, 0.06f, 0.05f))
+            part("eyeR", Shape.SPHERE, 0.04f, 0.745f, -0.100f, 0.03f, 0.022f, 0.02f, floatArrayOf(0.08f, 0.06f, 0.05f))
+        } else {
+            body("helm", "helmet", Shape.SPHERE, 0f, 0.8275f, 0f, 1f, 1f, 1f, helmet)
+            // dark goggles under the helmet
+            part("goggles", Shape.SPHERE, 0f, 0.745f, -0.10f, 0.2f, 0.06f, 0.075f, floatArrayOf(0.05f, 0.05f, 0.07f))
+        }
+        body("torso", "torso", Shape.CUBE, 0f, 0.30f, 0f, 1f, 1f, 1f, shirt)
+        // the vest: the same shape, a little bigger, over the chest
+        body("vest", "torso", Shape.CUBE, 0f, 0.35f, 0f, 1.12f, 0.68f, 1.3f, vestCol)
         part("pack", Shape.CUBE, 0f, 0.34f, 0.25f, 0.36f, 0.44f, 0.18f, packCol)
         part("belt", Shape.CUBE, 0f, 0.03f, 0f, 0.53f, 0.07f, 0.30f, black)
         part("pouch", Shape.CUBE, 0f, 0.27f, -0.19f, 0.40f, 0.13f, 0.07f, floatArrayOf(0.12f, 0.13f, 0.11f))
         // the arms are turned inwards: when they come up, the right hand holds the rifle on the right side and the left hand reaches across to it
-        val armL = part("armL", Shape.SPHERE, -0.31f, 0.30f, 0f, 0.15f, 0.58f, 0.15f, shirt, -46f)
-        val armR = part("armR", Shape.SPHERE, 0.31f, 0.30f, 0f, 0.15f, 0.58f, 0.15f, shirt, 15f)
-        val legL = part("legL", Shape.SPHERE, -0.12f, -0.45f, 0f, 0.21f, 0.90f, 0.21f, pants)
-        val legR = part("legR", Shape.SPHERE, 0.12f, -0.45f, 0f, 0.21f, 0.90f, 0.21f, pants)
+        val armColor = if (isPlayer) skin else shirt
+        val armL = body("armL", "arm", Shape.SPHERE, -0.31f, 0.30f, 0f, 1f, 1f, 1f, armColor, -46f)
+        val armR = body("armR", "arm", Shape.SPHERE, 0.31f, 0.30f, 0f, 1f, 1f, 1f, armColor, 15f)
+        val legL = body("legL", "leg", Shape.SPHERE, -0.12f, -0.45f, 0f, 1f, 1f, 1f, pants)
+        val legR = body("legR", "leg", Shape.SPHERE, 0.12f, -0.45f, 0f, 1f, 1f, 1f, pants)
+        if (isPlayer) {
+            // short sleeves (the t-shirt): they sit on the upper arms and follow them
+            for ((suffix, arm, ax) in listOf(Triple("sleeveL", armL, -0.31f), Triple("sleeveR", armR, 0.31f))) {
+                val sl = mk(scene, Shape.SPHERE, name + " " + suffix, x + ax, y + 0.46f, z, 0.17f, 0.26f, 0.17f, shirt)
+                sl.shadow = false
+                Rig.bind(sl, arm)
+            }
+        }
         // boots on the legs (they follow the leg when it swings)
         for ((suffix, leg, lx) in listOf(Triple("bootL", legL, -0.12f), Triple("bootR", legR, 0.12f))) {
-            val b = mk(scene, Shape.CUBE, name + " " + suffix, x + lx, y - 0.89f, z - 0.04f, 0.2f, 0.14f, 0.3f, bootCol)
+            val b = mk(scene, Shape.SPHERE, name + " " + suffix, x + lx, y - 0.88f, z - 0.04f, 0.18f, 0.13f, 0.31f, bootCol)
             b.shadow = false
             Rig.bind(b, leg)
         }
         // bare hands on the end of each arm (they follow the arm, so they always hold the rifle)
         for ((suffix, arm, ax) in listOf(Triple("handL", armL, -0.31f), Triple("handR", armR, 0.31f))) {
-            val h = mk(scene, Shape.CUBE, name + " " + suffix, x + ax, y + 0.0f, z, 0.11f, 0.11f, 0.11f, skin)
+            val h = mk(scene, Shape.SPHERE, name + " " + suffix, x + ax, y + 0.0f, z, 0.10f, 0.11f, 0.12f, skin)
             h.shadow = false
             Rig.bind(h, arm)
         }
