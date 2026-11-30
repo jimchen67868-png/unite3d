@@ -75,7 +75,7 @@ class SceneRenderer(private val scene: Scene) : GLSurfaceView.Renderer {
     private var h = 1
 
     private var prog = 0
-    private var aPos = 0; private var aNorm = 0
+    private var aPos = 0; private var aNorm = 0; private var aCol = -1
     private var uMVP = 0; private var uModel = 0; private var uColor = 0; private var uLit = 0
     private var uSunDir = 0; private var uSunCol = 0; private var uAmbient = 0
     private var uLDir = 0
@@ -168,6 +168,8 @@ class SceneRenderer(private val scene: Scene) : GLSurfaceView.Renderer {
         uniform float uTree;
         attribute vec3 aPos;
         attribute vec3 aNorm;
+        attribute vec3 aCol;
+        varying vec3 vCol;
         varying vec3 vN;
         varying vec3 vW;
         varying vec3 vL;
@@ -258,6 +260,7 @@ class SceneRenderer(private val scene: Scene) : GLSurfaceView.Renderer {
             vLN = aNorm;
             vW = (uModel * vec4(pos, 1.0)).xyz;
             vL = aPos;
+            vCol = aCol;
             gl_Position = uMVP * vec4(pos, 1.0);
         }
     """.trimIndent()
@@ -286,6 +289,7 @@ class SceneRenderer(private val scene: Scene) : GLSurfaceView.Renderer {
         uniform float uEmit;
         uniform float uPattern;
         uniform vec3 uObjScale;
+        varying vec3 vCol;
         varying vec3 vN;
         varying vec3 vW;
         varying vec3 vL;
@@ -446,7 +450,7 @@ class SceneRenderer(private val scene: Scene) : GLSurfaceView.Renderer {
                 gl_FragColor = vec4(texture2D(uTex, photoUV(vL, normalize(vLN))).rgb, 1.0);
                 return;
             }
-            if (uLit < 0.5) { gl_FragColor = uColor; return; }
+            if (uLit < 0.5) { gl_FragColor = vec4(uColor.rgb * vCol, uColor.a); return; }
             vec3 n = normalize(vN);
             vec3 v = normalize(uEye - vW);
             if (uVeg > 0.5 && uVeg < 1.5) {
@@ -488,7 +492,7 @@ class SceneRenderer(private val scene: Scene) : GLSurfaceView.Renderer {
                     spec += uLCol[i].rgb * att * pow(max(dot(n, h), 0.0), shin) * shPt;
                 }
             }
-            vec3 base = uColor.rgb;
+            vec3 base = uColor.rgb * vCol;
             if (uVeg > 0.5 && uVeg < 1.5) {
                 float nn = vnoise(vL * 22.0);
                 float nn2 = vnoise(vL * 7.0 + 3.0);
@@ -648,6 +652,7 @@ class SceneRenderer(private val scene: Scene) : GLSurfaceView.Renderer {
         GLES20.glLinkProgram(prog)
         aPos = GLES20.glGetAttribLocation(prog, "aPos")
         aNorm = GLES20.glGetAttribLocation(prog, "aNorm")
+        aCol = GLES20.glGetAttribLocation(prog, "aCol")
         uMVP = GLES20.glGetUniformLocation(prog, "uMVP")
         uModel = GLES20.glGetUniformLocation(prog, "uModel")
         uColor = GLES20.glGetUniformLocation(prog, "uColor")
@@ -798,7 +803,7 @@ class SceneRenderer(private val scene: Scene) : GLSurfaceView.Renderer {
         GLES20.glUniformMatrix4fv(uModel, 1, false, modelM, 0)
         GLES20.glUniform4f(uColor, color[0], color[1], color[2], alpha)
         GLES20.glUniform1f(uLit, if (skyLit > 0f) skyLit else if (lit) 1f else 0f)
-        m.draw(aPos, aNorm, first, n)
+        m.draw(aPos, aNorm, first, n, aCol)
     }
 
     /** Sun if present (rx/ry = direction, sx = intensity, sy = ambient), else the built-in sun. Up to 4 point lights. */
@@ -1930,7 +1935,7 @@ class SceneRenderer(private val scene: Scene) : GLSurfaceView.Renderer {
         if (o.shape == Shape.TERRAIN) return terrainMeshFor(o)
         if (o.shape == Shape.TREE) return treeAllMesh(o.pattern.coerceIn(0, 1))
         val md = o.model
-        return if (md != null) modelMeshes.getOrPut(md.key) { Mesh(md.data, GLES20.GL_TRIANGLES) }
+        return if (md != null) modelMeshes.getOrPut(md.key) { Mesh(md.data, GLES20.GL_TRIANGLES, ModelLoader.colorsOf(md.data)) }
         else meshes.getValue(o.shape)
     }
 

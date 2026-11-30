@@ -606,6 +606,10 @@ end
         buildZoomButtons()
         // Build > round shapes: the models are made from text the first time and kept
         Builder.modelProvider = { key, gen -> modelCache[key] ?: writeModelFile(key, gen()) }
+        // the soldier model (a real character, in the app's assets) is read from here when a scene with soldiers is made
+        Samples.assetReader = { path ->
+            try { assets.open(path).bufferedReader().use { it.readText() } } catch (e: Throwable) { null }
+        }
         root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             topScroll.maxHeightPx = (root.height * panelFrac).toInt()
             refreshJoystick()

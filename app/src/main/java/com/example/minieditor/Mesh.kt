@@ -9,9 +9,12 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /** Interleaved vertices: x y z nx ny nz */
-class Mesh(data: FloatArray, private val mode: Int) {
+class Mesh(data: FloatArray, private val mode: Int, colors: FloatArray? = null) {
     private val buf = ByteBuffer.allocateDirect(data.size * 4).order(ByteOrder.nativeOrder())
         .asFloatBuffer().also { it.put(data); it.position(0) }
+    // a colour (r g b) for every vertex, for models that have them
+    private val colBuf = if (colors != null && colors.size == data.size / 2)
+        ByteBuffer.allocateDirect(colors.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().also { it.put(colors); it.position(0) } else null
     val count = data.size / 6
 
     /** Overwrites the vertices in place (same size) - used when terrain is sculpted. */
@@ -21,13 +24,23 @@ class Mesh(data: FloatArray, private val mode: Int) {
         buf.position(0)
     }
 
-    fun draw(posLoc: Int, normLoc: Int, first: Int = 0, n: Int = count) {
+    fun draw(posLoc: Int, normLoc: Int, first: Int = 0, n: Int = count, colLoc: Int = -1) {
         buf.position(0)
         GLES20.glVertexAttribPointer(posLoc, 3, GLES20.GL_FLOAT, false, 24, buf)
         GLES20.glEnableVertexAttribArray(posLoc)
         buf.position(3)
         GLES20.glVertexAttribPointer(normLoc, 3, GLES20.GL_FLOAT, false, 24, buf)
         GLES20.glEnableVertexAttribArray(normLoc)
+        if (colLoc >= 0) {
+            if (colBuf != null) {
+                colBuf.position(0)
+                GLES20.glVertexAttribPointer(colLoc, 3, GLES20.GL_FLOAT, false, 12, colBuf)
+                GLES20.glEnableVertexAttribArray(colLoc)
+            } else {
+                GLES20.glDisableVertexAttribArray(colLoc)
+                GLES20.glVertexAttrib3f(colLoc, 1f, 1f, 1f)   // no colours: the object's own colour only
+            }
+        }
         GLES20.glDrawArrays(mode, first, n)
     }
 }

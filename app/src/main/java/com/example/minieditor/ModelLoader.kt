@@ -24,7 +24,15 @@ internal class Doc(val json: JSONObject, val buffers: List<ByteArray?>)
 
 /** Loads .obj, .glb and .gltf (embedded buffers) into interleaved x y z nx ny nz triangles, fitted to a unit box. */
 object ModelLoader {
+    // vertex colours of the models that have them (found again by the array of the model): r g b for every vertex of the triangle list
+    private val colorTable = java.util.WeakHashMap<FloatArray, FloatArray>()
+    @Volatile private var lastColors: FloatArray? = null
+
+    /** The colour of every vertex of this model (3 floats per vertex, same order as the triangles), or null when it has none. */
+    fun colorsOf(data: FloatArray): FloatArray? = synchronized(colorTable) { colorTable[data] }
+
     fun load(fileName: String, bytes: ByteArray): FloatArray {
+        lastColors = null
         val lower = fileName.lowercase()
         val raw = when {
             lower.endsWith(".obj") -> parseObj(String(bytes))
@@ -32,7 +40,10 @@ object ModelLoader {
             else -> throw IllegalArgumentException("Unsupported file type (use .obj, .glb or .gltf)")
         }
         if (raw.isEmpty()) throw IllegalArgumentException("No triangles found")
-        return fitToUnitBox(raw)
+        val colors = lastColors
+        val fitted = fitToUnitBox(raw)
+        if (colors != null && colors.size == fitted.size / 2) synchronized(colorTable) { colorTable[fitted] = colors }
+        return fitted
     }
 
     private fun fitToUnitBox(d: FloatArray): FloatArray {
@@ -78,6 +89,7 @@ object ModelLoader {
 
     private fun parseObj(text: String): FloatArray {
         val pos = FloatList(); val nor = FloatList(); val out = FloatList()
+        val col = FloatList(); val outCol = FloatList(); var hasCol = false
         val ws = Regex("\\s+")
         for (raw in text.lineSequence()) {
             val line = raw.trim()
@@ -86,6 +98,12 @@ object ModelLoader {
                 line.startsWith("v ") -> {
                     val p = line.split(ws)
                     pos.add(p[1].toFloat()); pos.add(p[2].toFloat()); pos.add(p[3].toFloat())
+                    if (p.size >= 7) {
+                        hasCol = true
+                        col.add(p[4].toFloat()); col.add(p[5].toFloat()); col.add(p[6].toFloat())
+                    } else {
+                        col.add(1f); col.add(1f); col.add(1f)
+                    }
                 }
                 line.startsWith("vn ") -> {
                     val p = line.split(ws)
@@ -102,10 +120,14 @@ object ModelLoader {
                     }
                     for (k in 1 until parts.size - 1) {
                         objTri(out, pos, nor, intArrayOf(vi[0], vi[k], vi[k + 1]), intArrayOf(ni[0], ni[k], ni[k + 1]))
+                        for (ci in intArrayOf(vi[0], vi[k], vi[k + 1])) {
+                            outCol.add(col[ci * 3]); outCol.add(col[ci * 3 + 1]); outCol.add(col[ci * 3 + 2])
+                        }
                     }
                 }
             }
         }
+        lastColors = if (hasCol) outCol.toArray() else null
         return out.toArray()
     }
 

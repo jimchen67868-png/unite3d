@@ -942,14 +942,9 @@ function carRide(dt)
     fpWas = fp
     local o = 1
     if fp then o = 0 end
-    P.head.opacity = o
-    P.helm.opacity = o
-    P.torso.opacity = o
-    P.pack.opacity = o
-    P.legL.opacity = o
-    P.legR.opacity = o
-    P.armL.opacity = o
-    P.armR.opacity = o
+    for _, nm in ipairs({ "head", "helm", "torso", "pack", "legL", "legR", "armL", "armR" }) do
+      if P[nm] ~= nil then P[nm].opacity = o end
+    end
     if P.handL ~= nil then P.handL.opacity = o end
     if P.handR ~= nil then P.handR.opacity = o end
     for _, nm in ipairs({ "vest", "bootL", "bootR", "belt", "pouch", "eyeL", "eyeR", "goggles", "sleeveL", "sleeveR" }) do
@@ -2683,14 +2678,9 @@ function update(dt)
     fpWas = fp
     local o = 1
     if fp then o = 0 end
-    P.head.opacity = o
-    P.helm.opacity = o
-    P.torso.opacity = o
-    P.pack.opacity = o
-    P.legL.opacity = o
-    P.legR.opacity = o
-    P.armL.opacity = o
-    P.armR.opacity = o
+    for _, nm in ipairs({ "head", "helm", "torso", "pack", "legL", "legR", "armL", "armR" }) do
+      if P[nm] ~= nil then P[nm].opacity = o end
+    end
     if P.handL ~= nil then P.handL.opacity = o end
     if P.handR ~= nil then P.handR.opacity = o end
     for _, nm in ipairs({ "vest", "bootL", "bootR", "belt", "pouch", "eyeL", "eyeR", "goggles", "sleeveL", "sleeveR" }) do
@@ -4741,6 +4731,37 @@ end
      * two arms, two legs and a rifle. The root keeps the name, the script and the collision; scripts swing the
      * arms and legs through the parts' "swing" value. Front of the person is -z, like the rest of the sample.
      */
+    /** Reads a file of the app's assets (set by the editor); used for the soldier model. */
+    var assetReader: ((String) -> String?)? = null
+
+    /** One part of the real soldier model (assets/soldier/<name>.obj): where its middle is and how big it is (the model fits a unit box). */
+    private class SoldierPart(val name: String, val cx: Float, val cy: Float, val cz: Float, val ext: Float)
+
+    private val SOLDIER = listOf(
+        SoldierPart("head", 0.0027f, 0.7436f, 0.0095f, 0.3342f),
+        SoldierPart("torso", -0.0065f, 0.2720f, 0.0004f, 0.8130f),
+        SoldierPart("armL", -0.1601f, 0.2730f, 0.0062f, 0.7226f),
+        SoldierPart("armR", 0.1592f, 0.2758f, 0.0073f, 0.7454f),
+        SoldierPart("legL", -0.1401f, -0.4323f, 0.0077f, 0.9334f),
+        SoldierPart("legR", 0.1367f, -0.4316f, 0.0058f, 0.9349f)
+    )
+
+    /** The six parts of the soldier model with their vertex colours, or null if the files cannot be read (then the old build is used). */
+    private fun soldierModels(): Map<String, ModelData>? {
+        val provider = Builder.modelProvider ?: return null
+        val reader = assetReader ?: return null
+        val out = HashMap<String, ModelData>()
+        try {
+            for (p in SOLDIER) {
+                val md = provider("soldier_" + p.name + "_v1.obj") { reader("soldier/" + p.name + ".obj") ?: "" } ?: return null
+                out[p.name] = md
+            }
+        } catch (e: Throwable) {
+            return null
+        }
+        return out
+    }
+
     /** A smooth body part (torso, arm, leg, head, helmet) from HumanMeshes; null if the editor cannot make the model file. */
     private fun bodyModel(kind: String): ModelData? {
         val provider = Builder.modelProvider ?: return null
@@ -4749,7 +4770,7 @@ end
 
     private fun human(
         scene: Scene, name: String, x: Float, y: Float, z: Float, script: String,
-        shirt: FloatArray, pants: FloatArray, helmet: FloatArray, isPlayer: Boolean = false
+        shirt: FloatArray, pants: FloatArray, helmet: FloatArray, isPlayer: Boolean = false, outfit: Int = 0
     ): SceneObject {
         val skin = floatArrayOf(0.93f, 0.74f, 0.6f)
         val dark = floatArrayOf(0.16f, 0.16f, 0.18f)
@@ -4784,71 +4805,93 @@ end
             Rig.bind(p, root)
             return p
         }
-        body("head", "head", Shape.SPHERE, 0f, 0.72f, 0f, 1f, 1f, 1f, skin)
-        if (isPlayer) {
-            // short hair (the player has no helmet): a small cap on top of the head
-            body("helm", "helmet", Shape.SPHERE, 0f, 0.805f, 0.01f, 0.93f, 0.75f, 0.94f, helmet)
-            // the eyes
-            part("eyeL", Shape.SPHERE, -0.04f, 0.745f, -0.100f, 0.03f, 0.022f, 0.02f, floatArrayOf(0.08f, 0.06f, 0.05f))
-            part("eyeR", Shape.SPHERE, 0.04f, 0.745f, -0.100f, 0.03f, 0.022f, 0.02f, floatArrayOf(0.08f, 0.06f, 0.05f))
+        // THE REAL SOLDIER MODEL (a PUBG character, simplified, with the colours of its textures on the vertices)
+        val sm = soldierModels()
+        if (sm != null) {
+            val tints = arrayOf(floatArrayOf(1f, 1f, 1f), floatArrayOf(0.75f, 1.2f, 0.8f), floatArrayOf(0.8f, 0.95f, 1.25f), floatArrayOf(1.25f, 0.9f, 0.75f))
+            val tint = tints[outfit and 3]
+            val white = floatArrayOf(1f, 1f, 1f)
+            for (sp in SOLDIER) {
+                val o = scene.add(Shape.MODEL, sm[sp.name], name + " " + sp.name)
+                o.x = x + sp.cx; o.y = y + sp.cy; o.z = z + sp.cz
+                o.sx = sp.ext; o.sy = sp.ext; o.sz = sp.ext
+                o.color = if (sp.name == "head") white else tint
+                o.shadow = false
+                // the arms are turned inwards: the right hand and the left hand meet on the rifle
+                if (sp.name == "armL") o.ry = -27f
+                if (sp.name == "armR") o.ry = 4f
+                Rig.bind(o, root)
+            }
         } else {
-            body("helm", "helmet", Shape.SPHERE, 0f, 0.8275f, 0f, 1f, 1f, 1f, helmet)
-            // dark goggles under the helmet
-            part("goggles", Shape.SPHERE, 0f, 0.745f, -0.10f, 0.2f, 0.06f, 0.075f, floatArrayOf(0.05f, 0.05f, 0.07f))
-        }
-        body("torso", "torso", Shape.CUBE, 0f, 0.30f, 0f, 1f, 1f, 1f, shirt)
-        // the vest: the same shape, a little bigger, over the chest
-        body("vest", "torso", Shape.CUBE, 0f, 0.35f, 0f, 1.12f, 0.68f, 1.3f, vestCol)
-        part("pack", Shape.CUBE, 0f, 0.34f, 0.25f, 0.36f, 0.44f, 0.18f, packCol)
-        part("belt", Shape.CUBE, 0f, 0.03f, 0f, 0.53f, 0.07f, 0.30f, black)
-        part("pouch", Shape.CUBE, 0f, 0.27f, -0.19f, 0.40f, 0.13f, 0.07f, floatArrayOf(0.12f, 0.13f, 0.11f))
-        // the arms are turned inwards: when they come up, the right hand holds the rifle on the right side and the left hand reaches across to it
-        val armColor = if (isPlayer) skin else shirt
-        val armL = body("armL", "arm", Shape.SPHERE, -0.31f, 0.30f, 0f, 1f, 1f, 1f, armColor, -46f)
-        val armR = body("armR", "arm", Shape.SPHERE, 0.31f, 0.30f, 0f, 1f, 1f, 1f, armColor, 15f)
-        val legL = body("legL", "leg", Shape.SPHERE, -0.12f, -0.45f, 0f, 1f, 1f, 1f, pants)
-        val legR = body("legR", "leg", Shape.SPHERE, 0.12f, -0.45f, 0f, 1f, 1f, 1f, pants)
-        if (isPlayer) {
-            // short sleeves (the t-shirt): they sit on the upper arms and follow them
-            for ((suffix, arm, ax) in listOf(Triple("sleeveL", armL, -0.31f), Triple("sleeveR", armR, 0.31f))) {
-                val sl = mk(scene, Shape.SPHERE, name + " " + suffix, x + ax, y + 0.46f, z, 0.17f, 0.26f, 0.17f, shirt)
-                sl.shadow = false
-                Rig.bind(sl, arm)
+            body("head", "head", Shape.SPHERE, 0f, 0.72f, 0f, 1f, 1f, 1f, skin)
+            if (isPlayer) {
+                // short hair (the player has no helmet): a small cap on top of the head
+                body("helm", "helmet", Shape.SPHERE, 0f, 0.805f, 0.01f, 0.93f, 0.75f, 0.94f, helmet)
+                // the eyes
+                part("eyeL", Shape.SPHERE, -0.04f, 0.745f, -0.100f, 0.03f, 0.022f, 0.02f, floatArrayOf(0.08f, 0.06f, 0.05f))
+                part("eyeR", Shape.SPHERE, 0.04f, 0.745f, -0.100f, 0.03f, 0.022f, 0.02f, floatArrayOf(0.08f, 0.06f, 0.05f))
+            } else {
+                body("helm", "helmet", Shape.SPHERE, 0f, 0.8275f, 0f, 1f, 1f, 1f, helmet)
+                // dark goggles under the helmet
+                part("goggles", Shape.SPHERE, 0f, 0.745f, -0.10f, 0.2f, 0.06f, 0.075f, floatArrayOf(0.05f, 0.05f, 0.07f))
+            }
+            body("torso", "torso", Shape.CUBE, 0f, 0.30f, 0f, 1f, 1f, 1f, shirt)
+            // the vest: the same shape, a little bigger, over the chest
+            body("vest", "torso", Shape.CUBE, 0f, 0.35f, 0f, 1.12f, 0.68f, 1.3f, vestCol)
+            part("pack", Shape.CUBE, 0f, 0.34f, 0.25f, 0.36f, 0.44f, 0.18f, packCol)
+            part("belt", Shape.CUBE, 0f, 0.03f, 0f, 0.53f, 0.07f, 0.30f, black)
+            part("pouch", Shape.CUBE, 0f, 0.27f, -0.19f, 0.40f, 0.13f, 0.07f, floatArrayOf(0.12f, 0.13f, 0.11f))
+            // the arms are turned inwards: when they come up, the right hand holds the rifle on the right side and the left hand reaches across to it
+            val armColor = if (isPlayer) skin else shirt
+            val armL = body("armL", "arm", Shape.SPHERE, -0.31f, 0.30f, 0f, 1f, 1f, 1f, armColor, -46f)
+            val armR = body("armR", "arm", Shape.SPHERE, 0.31f, 0.30f, 0f, 1f, 1f, 1f, armColor, 15f)
+            val legL = body("legL", "leg", Shape.SPHERE, -0.12f, -0.45f, 0f, 1f, 1f, 1f, pants)
+            val legR = body("legR", "leg", Shape.SPHERE, 0.12f, -0.45f, 0f, 1f, 1f, 1f, pants)
+            if (isPlayer) {
+                // short sleeves (the t-shirt): they sit on the upper arms and follow them
+                for ((suffix, arm, ax) in listOf(Triple("sleeveL", armL, -0.31f), Triple("sleeveR", armR, 0.31f))) {
+                    val sl = mk(scene, Shape.SPHERE, name + " " + suffix, x + ax, y + 0.46f, z, 0.17f, 0.26f, 0.17f, shirt)
+                    sl.shadow = false
+                    Rig.bind(sl, arm)
+                }
+            }
+            // boots on the legs (they follow the leg when it swings)
+            for ((suffix, leg, lx) in listOf(Triple("bootL", legL, -0.12f), Triple("bootR", legR, 0.12f))) {
+                val b = mk(scene, Shape.SPHERE, name + " " + suffix, x + lx, y - 0.88f, z - 0.04f, 0.18f, 0.13f, 0.31f, bootCol)
+                b.shadow = false
+                Rig.bind(b, leg)
+            }
+            // bare hands on the end of each arm (they follow the arm, so they always hold the rifle)
+            for ((suffix, arm, ax) in listOf(Triple("handL", armL, -0.31f), Triple("handR", armR, 0.31f))) {
+                val h = mk(scene, Shape.SPHERE, name + " " + suffix, x + ax, y + 0.0f, z, 0.10f, 0.11f, 0.12f, skin)
+                h.shadow = false
+                Rig.bind(h, arm)
             }
         }
-        // boots on the legs (they follow the leg when it swings)
-        for ((suffix, leg, lx) in listOf(Triple("bootL", legL, -0.12f), Triple("bootR", legR, 0.12f))) {
-            val b = mk(scene, Shape.SPHERE, name + " " + suffix, x + lx, y - 0.88f, z - 0.04f, 0.18f, 0.13f, 0.31f, bootCol)
-            b.shadow = false
-            Rig.bind(b, leg)
-        }
-        // bare hands on the end of each arm (they follow the arm, so they always hold the rifle)
-        for ((suffix, arm, ax) in listOf(Triple("handL", armL, -0.31f), Triple("handR", armR, 0.31f))) {
-            val h = mk(scene, Shape.SPHERE, name + " " + suffix, x + ax, y + 0.0f, z, 0.10f, 0.11f, 0.12f, skin)
-            h.shadow = false
-            Rig.bind(h, arm)
-        }
+        val gx = if (sm != null) 0.15f else 0.19f      // the long gun: a little to the right of the middle
+        val gdy = if (sm != null) 0.06f else 0f        // the hands of the model are higher and further forward
+        val gdz = if (sm != null) -0.13f else 0f
+        val sgz = if (sm != null) 0.20f else 0.37f     // the slung rifle lies on the back
         // the second rifle is slung diagonally on the back (a long gun that is not in the hands is carried on the back)
-        part("sg1", Shape.CUBE, 0.07f, 0.36f, 0.37f, 0.07f, 0.95f, 0.08f, metal2, 0f, -22f)
-        part("sg2", Shape.CUBE, 0.0f, 0.16f, 0.38f, 0.10f, 0.30f, 0.13f, black, 0f, -22f)
+        part("sg1", Shape.CUBE, 0.07f, 0.36f, sgz, 0.07f, 0.95f, 0.08f, metal2, 0f, -22f)
+        part("sg2", Shape.CUBE, 0.0f, 0.16f, sgz + 0.01f, 0.10f, 0.30f, 0.13f, black, 0f, -22f)
         // a LONG gun is carried on the right side (the stock at the right shoulder, not through the body):
         // receiver ("gun"), handguard g2, barrel g3, stock g4, magazine g5, grip g6, sight g7
-        val gx = 0.19f
-        part("gun", Shape.CUBE, gx, 0.43f, -0.45f, 0.07f, 0.11f, 0.34f, metal)
-        part("g2", Shape.CUBE, gx, 0.42f, -0.76f, 0.06f, 0.08f, 0.30f, metal2)
-        part("g3", Shape.CUBE, gx, 0.43f, -1.06f, 0.03f, 0.03f, 0.30f, black)
-        part("g4", Shape.CUBE, gx, 0.41f, -0.24f, 0.06f, 0.12f, 0.20f, dark)
-        part("g5", Shape.CUBE, gx, 0.29f, -0.50f, 0.05f, 0.18f, 0.07f, black)
-        part("g6", Shape.CUBE, gx, 0.32f, -0.36f, 0.05f, 0.12f, 0.05f, metal)
-        part("g7", Shape.CUBE, gx, 0.51f, -0.46f, 0.035f, 0.045f, 0.16f, black)
+        part("gun", Shape.CUBE, gx, 0.43f + gdy, -0.45f + gdz, 0.07f, 0.11f, 0.34f, metal)
+        part("g2", Shape.CUBE, gx, 0.42f + gdy, -0.76f + gdz, 0.06f, 0.08f, 0.30f, metal2)
+        part("g3", Shape.CUBE, gx, 0.43f + gdy, -1.06f + gdz, 0.03f, 0.03f, 0.30f, black)
+        part("g4", Shape.CUBE, gx, 0.41f + gdy, -0.24f + gdz * 0.5f, 0.06f, 0.12f, 0.20f + (-gdz) * 1.2f, dark)
+        part("g5", Shape.CUBE, gx, 0.29f + gdy, -0.50f + gdz, 0.05f, 0.18f, 0.07f, black)
+        part("g6", Shape.CUBE, gx, 0.32f + gdy, -0.36f + gdz, 0.05f, 0.12f, 0.05f, metal)
+        part("g7", Shape.CUBE, gx, 0.51f + gdy, -0.46f + gdz, 0.035f, 0.045f, 0.16f, black)
         // a SHORT gun (pistol, SMG) is held in the middle, where the two hands meet: body s1, barrel s2, grip s3, magazine s4
         // (only the player has them; the script shows the right ones for the weapon in the hands)
         if (isPlayer) {
-            val sx = 0.125f
-            part("s1", Shape.CUBE, sx, 0.43f, -0.45f, 0.05f, 0.09f, 0.26f, metal).opacity = 0.02f
-            part("s2", Shape.CUBE, sx, 0.44f, -0.62f, 0.025f, 0.025f, 0.12f, black).opacity = 0.02f
-            part("s3", Shape.CUBE, sx, 0.34f, -0.40f, 0.045f, 0.11f, 0.05f, metal2).opacity = 0.02f
-            part("s4", Shape.CUBE, sx, 0.31f, -0.50f, 0.04f, 0.16f, 0.06f, black).opacity = 0.02f
+            val sx = if (sm != null) 0.13f else 0.125f
+            part("s1", Shape.CUBE, sx, 0.43f + gdy, -0.45f + gdz, 0.05f, 0.09f, 0.26f, metal).opacity = 0.02f
+            part("s2", Shape.CUBE, sx, 0.44f + gdy, -0.62f + gdz, 0.025f, 0.025f, 0.12f, black).opacity = 0.02f
+            part("s3", Shape.CUBE, sx, 0.34f + gdy, -0.40f + gdz, 0.045f, 0.11f, 0.05f, metal2).opacity = 0.02f
+            part("s4", Shape.CUBE, sx, 0.31f + gdy, -0.50f + gdz, 0.04f, 0.16f, 0.06f, black).opacity = 0.02f
         }
         return root
     }
@@ -6324,7 +6367,7 @@ end
                 2 -> floatArrayOf(0.62f, 0.12f, 0.12f)      // red helmet
                 else -> floatArrayOf(0.14f, 0.14f, 0.15f)   // black helmet
             }
-            human(scene, "Bot " + bots, x, h + 1.2f, z, BR_BOT, shirt, pantsCol, helmetCol)
+            human(scene, "Bot " + bots, x, h + 1.2f, z, BR_BOT, shirt, pantsCol, helmetCol, false, outfit)
         }
 
         // ---- storm controller (hidden under the ground at the storm centre) ----
