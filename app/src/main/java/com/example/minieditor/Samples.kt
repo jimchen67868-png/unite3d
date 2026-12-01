@@ -161,6 +161,11 @@ tankT = 0
 tankAimT = 0
 chute = false
 chuteT = 0
+stance = 0
+sprintOn = false
+sprintIdle = 0
+curSy = 1.8
+skipJump = false
 bloom = 0
 SEATS = { { -0.45, -0.3 }, { 0.45, -0.3 }, { -0.45, 0.7 }, { 0.45, 0.7 } }   -- driver, front passenger, rear left, rear right
 
@@ -215,6 +220,12 @@ function start()
   tankAimT = 0
   chute = false
   chuteT = 0
+  stance = 0
+  sprintOn = false
+  sprintIdle = 0
+  curSy = 1.8
+  skipJump = false
+  bodyYaw = nil
   bloom = 0
   mag = mags[slots[cur]]
   reserve = ammoBag[W.ammo]
@@ -812,6 +823,11 @@ function seatName(n)
 end
 
 function enterCar(c, seat)
+  stance = 0          -- you sit up straight in a vehicle
+  sprintOn = false
+  curSy = 1.8
+  self.sy = 1.8
+  self.rx = 0
   self.car = c.name
   carObj = c
   self.seat = seat
@@ -1604,6 +1620,67 @@ function updateBullets(dt)
       destroy(b)
       table.remove(bullets, i)
     end
+  end
+end
+
+-- ===== stance: stand, crouch (CROUCH button), prone (PRONE button), and the RUN button =====
+STANCE_SY = { [0] = 1.8, [1] = 1.2, [2] = 0.5 }   -- the height of the body: the camera and the hit box get lower
+
+function updateStance(dt, moving, swimmingNow)
+  skipJump = false
+  if swimmingNow then
+    stance = 0
+    sprintOn = false
+  else
+    if input.buttonsPressed["Crouch"] then
+      if stance == 1 then stance = 0 else stance = 1 end
+      sprintOn = false
+    elseif input.buttonsPressed["Prone"] then
+      if stance == 2 then stance = 0 else stance = 2 end
+      sprintOn = false
+    elseif input.buttonsPressed["Run"] then
+      sprintOn = not sprintOn
+      if sprintOn then
+        stance = 0
+        log("Running - it stops when you stop")
+      end
+    elseif input.jumpPressed and stance ~= 0 then
+      stance = 0        -- JUMP while crouching or lying: you stand up
+      skipJump = true
+    end
+    if sprintOn then
+      if moving then sprintIdle = 0 else sprintIdle = sprintIdle + dt end
+      if sprintIdle > 0.4 then
+        sprintOn = false
+        sprintIdle = 0
+      end
+    end
+  end
+  curSy = curSy + (STANCE_SY[stance] - curSy) * math.min(1, dt * 9)
+  self.sy = curSy
+end
+
+-- the body in a crouch (the knees come forward) and lying on the stomach (the legs trail behind, the arms and the rifle point forward)
+function applyStancePose(moving)
+  if stance == 1 then
+    local st = 0
+    if moving then st = 6 * math.sin(walkT) end
+    P.legL.swing = 50 + st
+    P.legR.swing = 50 - st
+  elseif stance == 2 then
+    local st = 0
+    if moving then st = 8 * math.sin(walkT * 0.7) end
+    P.legL.swing = st
+    P.legR.swing = -st
+    P.armL.swing = 150
+    P.armR.swing = 150
+    local g = 88 + (tiltS or 0) * 0.2
+    for i = 1, #TILTED do
+      local o = P[TILTED[i]]
+      if o ~= nil then o.tilt = g end
+    end
+    if P.head ~= nil then P.head.tilt = 80 end
+    if P.helm ~= nil then P.helm.tilt = 80 end
   end
 end
 
@@ -2510,9 +2587,19 @@ function update(dt)
   local wasSwim = swimming
   if depth > 1.1 then swimming = true elseif depth < 0.7 then swimming = false end
   local moving = len > 0.1
+  updateStance(dt, moving, swimming)
   local sp = 6
   if swimming then sp = 3.2 elseif self.inWater then sp = 4 end
   if aimLevel > 0 and not swimming then sp = sp * 0.6 end
+  if not swimming then
+    if stance == 1 then
+      sp = sp * 0.55
+    elseif stance == 2 then
+      sp = sp * 0.28
+    elseif sprintOn and aimLevel == 0 and aimT <= 0 then
+      sp = sp * 1.55
+    end
+  end
   -- cliffs: a slope steeper than about 55 degrees cannot be walked up (no popping up a cliff face)
   local mvx, mvz = mx * sp * dt, mz * sp * dt
   local feet0 = self.y - 0.9
@@ -2534,7 +2621,18 @@ function update(dt)
   end
   self.x = self.x + mvx
   self.z = self.z + mvz
-  self.ry = input.yaw
+  -- the body turns to face where you run (like PUBG); it faces the camera when you aim, shoot or lie down, and it keeps its
+  -- facing when you stand still (so turning the camera does not turn the soldier)
+  if bodyYaw == nil then bodyYaw = input.yaw end
+  if camera.firstPerson or aimLevel > 0 or aimT > 0 or swimming or stance == 2 then
+    local dY = ((input.yaw - bodyYaw + 540) % 360) - 180
+    bodyYaw = bodyYaw + dY * math.min(1, dt * 14)
+  elseif moving then
+    local want = math.deg(math.atan2(-mx, -mz))
+    local dY = ((want - bodyYaw + 540) % 360) - 180
+    bodyYaw = bodyYaw + dY * math.min(1, dt * 10)
+  end
+  self.ry = bodyYaw
 
   if swimming and not wasSwim then
     splash(self.x, wy + 0.05, self.z, 10)
@@ -2592,7 +2690,7 @@ function update(dt)
     diveDepth = 0
     if self.grounded or onStairs then
       if self.vy < 0 then self.vy = 0 end
-      if input.jumpPressed then self.vy = 7 end
+      if input.jumpPressed and not skipJump and stance == 0 then self.vy = 7 end
       chute = false
       chuteT = 0
     end
@@ -2707,6 +2805,8 @@ function update(dt)
     P.legR.swing = -14 * math.sin(walkT * 2.2)
   else
     walkPose(dt, moving and (self.grounded or onStairs), sp, aimT > 0, -camera.pitch)
+    applyStancePose(moving)
+    if stance == 2 then leanTo = -88 end
   end
   self.rx = self.rx + (leanTo - self.rx) * math.min(1, dt * 6)
 
@@ -6389,6 +6489,9 @@ end
         scene.addButton()?.let { it.name = "Grenade"; it.x = 92f; it.y = 70f; it.sx = 0.9f }
         scene.addButton()?.let { it.name = "Heal"; it.x = 46f; it.y = 80f; it.sx = 0.8f }
         scene.addButton()?.let { it.name = "Bag"; it.x = 62f; it.y = 86f; it.sx = 0.8f }
+        scene.addButton()?.let { it.name = "Run"; it.x = 18f; it.y = 46f; it.sx = 0.9f }
+        scene.addButton()?.let { it.name = "Crouch"; it.x = 91f; it.y = 59f; it.sx = 0.8f }
+        scene.addButton()?.let { it.name = "Prone"; it.x = 91f; it.y = 82f; it.sx = 0.8f }
         Rig.apply(scene)
         scene.selected = null
     }
