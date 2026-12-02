@@ -163,6 +163,11 @@ chute = false
 chuteT = 0
 stance = 0
 sprintOn = false
+autoRun = false
+swapPhase = 0
+swapT = 0
+swapK = 0
+pendingK = 1
 sprintIdle = 0
 curSy = 1.8
 skipJump = false
@@ -222,6 +227,11 @@ function start()
   chuteT = 0
   stance = 0
   sprintOn = false
+  autoRun = false
+  swapPhase = 0
+  swapT = 0
+  swapK = 0
+  pendingK = 1
   sprintIdle = 0
   curSy = 1.8
   skipJump = false
@@ -364,9 +374,51 @@ function switchWeapon(k)
   log("Weapon: " .. W.name .. "   " .. mag .. " / " .. reserve .. "  (" .. AMMONAMES[W.ammo] .. ")   full damage to " .. W.near .. " m, range " .. W.far .. " m")
 end
 
+-- A smooth change, like PUBG: the gun in the hands goes down, the weapon is changed while it is down, and the new gun comes up.
+-- (the arms and the gun of the soldier, or the gun in front of you in first person, move down and up)
+function startSwap(k)
+  if swapPhase == 0 and k == cur then return end
+  pendingK = k
+  if swapPhase == 0 then
+    swapPhase = 1
+    swapT = 0
+    aimLevel = 0
+    applyAim()          -- you leave the scope at once
+  elseif swapPhase == 2 then
+    swapPhase = 1       -- already coming up: go down again, from where the gun is now
+    swapT = (1 - swapK) * 0.22
+  end
+  fireT = math.max(fireT, 0.6)
+end
+
+function updateSwap(dt)
+  if swapPhase == 0 then return end
+  swapT = swapT + dt
+  fireT = math.max(fireT, 0.05)     -- no shooting while the gun moves
+  if swapPhase == 1 then
+    local e = math.min(1, swapT / 0.22)
+    swapK = e * e * (3 - 2 * e)
+    if swapT >= 0.22 then
+      switchWeapon(pendingK)        -- the change itself, while the gun is down
+      swapPhase = 2
+      swapT = 0
+      swapK = 1
+    end
+  else
+    local e = math.min(1, swapT / 0.3)
+    swapK = 1 - e * e * (3 - 2 * e)
+    if swapT >= 0.3 then
+      swapPhase = 0
+      swapK = 0
+    end
+  end
+end
+
 function nextWeapon()
   if #slots > 1 then
-    switchWeapon(cur % #slots + 1)
+    local base = cur
+    if swapPhase ~= 0 then base = pendingK end
+    startSwap(base % #slots + 1)
   else
     log("You carry only one weapon")
   end
@@ -393,7 +445,7 @@ function addWeapon(key, magOverride)
     slots[#slots + 1] = key
     mags[key] = magOverride or w.mag
     log("Picked up the " .. w.name .. "  (bag: " .. #slots .. " / " .. MAXWEAPONS .. " weapons)")
-    switchWeapon(#slots)
+    startSwap(#slots)
   else
     -- the bag is full: the weapon in your hands is swapped for the new one
     local old = slots[cur]
@@ -644,7 +696,7 @@ function bagTapped(k)
     dropWeapon(tonumber(string.sub(k, 2)))
   elseif string.sub(k, 1, 1) == "w" then
     local n = tonumber(string.sub(k, 2))
-    if n ~= nil and slots[n] ~= nil and n ~= cur then switchWeapon(n) end
+    if n ~= nil and slots[n] ~= nil and n ~= cur then startSwap(n) end
   end
   if bagOpenState then camera.bagText = bagLines() end
 end
@@ -655,6 +707,17 @@ function handleItems(dt)
   bloom = math.max(0, bloom - dt * 0.09)
   updateRecoil(dt)
   if input.buttonsPressed["Weapon"] then nextWeapon() end
+  -- the weapon slots 1, 2, 3: tap a number to take that weapon out
+  for i = 1, 3 do
+    if input.buttonsPressed[tostring(i)] then
+      if slots[i] == nil then
+        log("Weapon slot " .. i .. " is empty")
+      elseif i ~= cur or swapPhase ~= 0 then
+        startSwap(i)
+      end
+    end
+  end
+  updateSwap(dt)
   if input.buttonsPressed["Aim"] then toggleAim() end
   if input.buttonsPressed["Grenade"] then throwGrenade() end
   if input.buttonsPressed["Heal"] then useMedkit() end
@@ -728,6 +791,7 @@ end
 
 function setGunVisible(on)
   gunOn = on
+  if P == nil then return end
   local key = nil
   if slots ~= nil then key = slots[cur] end
   local short = SHORTLEN[key] ~= nil
@@ -1631,22 +1695,37 @@ function updateStance(dt, moving, swimmingNow)
   if swimmingNow then
     stance = 0
     sprintOn = false
+    autoRun = false
   else
     if input.buttonsPressed["Crouch"] then
       if stance == 1 then stance = 0 else stance = 1 end
       sprintOn = false
+      autoRun = false
     elseif input.buttonsPressed["Prone"] then
       if stance == 2 then stance = 0 else stance = 2 end
       sprintOn = false
+      autoRun = false
     elseif input.buttonsPressed["Run"] then
-      sprintOn = not sprintOn
-      if sprintOn then
-        stance = 0
-        log("Running - it stops when you stop")
+      if autoRun then
+        autoRun = false          -- RUN again: the auto-run stops
+        sprintOn = false
+      else
+        sprintOn = not sprintOn
+        if sprintOn then
+          stance = 0
+          log("Running - it stops when you stop. Drag the joystick up into RUN to run on its own")
+        end
       end
     elseif input.jumpPressed and stance ~= 0 then
       stance = 0        -- JUMP while crouching or lying: you stand up
       skipJump = true
+    end
+    -- the joystick finger dragged into the RUN button: auto-run, you keep running forward even when you let go (like PUBG)
+    if input.joyRun and not autoRun then
+      autoRun = true
+      sprintOn = true
+      stance = 0
+      log("Auto-run: you keep running forward. Tap RUN to stop")
     end
     if sprintOn then
       if moving then sprintIdle = 0 else sprintIdle = sprintIdle + dt end
@@ -1681,6 +1760,15 @@ function applyStancePose(moving)
     end
     if P.head ~= nil then P.head.tilt = 80 end
     if P.helm ~= nil then P.helm.tilt = 80 end
+  end
+  -- changing the weapon: the arms and the gun go down and come up again
+  if swapK > 0 and stance ~= 2 then
+    P.armL.swing = P.armL.swing - 55 * swapK
+    P.armR.swing = P.armR.swing - 55 * swapK
+    for i = 1, #TILTED do
+      local o = P[TILTED[i]]
+      if o ~= nil then o.tilt = (o.tilt or 0) - 75 * swapK end
+    end
   end
 end
 
@@ -2210,6 +2298,9 @@ function placeVm(dt)
   vmDip = vmDip + (dipTo - vmDip) * math.min(1, dt * 10)
   local R, U, F = 0.2, -0.2 - vmDip, 0.55 - kick * 0.06
   if aimT > 0 then R = 0.15; U = -0.17 - vmDip end
+  -- changing the weapon: the gun goes down (and a little to the side) and comes up again
+  U = U - 0.55 * swapK
+  R = R + 0.1 * swapK
   if legAmp > 1 then
     R = R + math.sin(walkT) * 0.01 * (legAmp / 38)
     U = U + math.sin(walkT * 2) * 0.012 * (legAmp / 38)
@@ -2222,7 +2313,7 @@ function placeVm(dt)
       p.x = R + o[1]
       p.y = U + o[2]
       p.z = -(F + o[3])
-      p.rx = kick * 4
+      p.rx = kick * 4 - 30 * swapK
     end
   end
 end
@@ -2573,7 +2664,14 @@ function update(dt)
 
   -- move
   local mx, mz = 0, 0
-  if input.joyActive then mx, mz = input.joyMoveX, input.joyMoveZ end
+  if input.joyActive then
+    mx, mz = input.joyMoveX, input.joyMoveZ
+  elseif autoRun then
+    -- auto-run: straight ahead (where the camera looks) until you stop it
+    local ay = math.rad(input.yaw)
+    mx = -math.sin(ay)
+    mz = -math.cos(ay)
+  end
   local len = math.sqrt(mx * mx + mz * mz)
   if len > 1 then
     mx = mx / len
@@ -6489,7 +6587,10 @@ end
         scene.addButton()?.let { it.name = "Grenade"; it.x = 92f; it.y = 70f; it.sx = 0.9f }
         scene.addButton()?.let { it.name = "Heal"; it.x = 46f; it.y = 80f; it.sx = 0.8f }
         scene.addButton()?.let { it.name = "Bag"; it.x = 62f; it.y = 86f; it.sx = 0.8f }
-        scene.addButton()?.let { it.name = "Run"; it.x = 18f; it.y = 46f; it.sx = 0.9f }
+        scene.addButton()?.let { it.name = "Run"; it.x = 18f; it.y = 34f; it.sx = 0.9f }
+        scene.addButton()?.let { it.name = "1"; it.x = 14f; it.y = 88f; it.sx = 0.7f }
+        scene.addButton()?.let { it.name = "2"; it.x = 26f; it.y = 88f; it.sx = 0.7f }
+        scene.addButton()?.let { it.name = "3"; it.x = 38f; it.y = 88f; it.sx = 0.7f }
         scene.addButton()?.let { it.name = "Crouch"; it.x = 91f; it.y = 59f; it.sx = 0.8f }
         scene.addButton()?.let { it.name = "Prone"; it.x = 91f; it.y = 82f; it.sx = 0.8f }
         Rig.apply(scene)
