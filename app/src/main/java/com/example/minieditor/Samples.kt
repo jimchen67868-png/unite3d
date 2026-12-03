@@ -164,6 +164,9 @@ chuteT = 0
 stance = 0
 sprintOn = false
 autoRun = false
+unarmed = false
+punchT = 0
+punchCd = 0
 swapPhase = 0
 swapT = 0
 swapK = 0
@@ -228,6 +231,9 @@ function start()
   stance = 0
   sprintOn = false
   autoRun = false
+  unarmed = false
+  punchT = 0
+  punchCd = 0
   swapPhase = 0
   swapT = 0
   swapK = 0
@@ -374,9 +380,61 @@ function switchWeapon(k)
   log("Weapon: " .. W.name .. "   " .. mag .. " / " .. reserve .. "  (" .. AMMONAMES[W.ammo] .. ")   full damage to " .. W.near .. " m, range " .. W.far .. " m")
 end
 
+-- ===== fists: all the guns go to the bag (they are on the back), and FIRE punches =====
+function holsterGuns()
+  if unarmed or swapPhase ~= 0 then return end
+  pendingK = 0            -- 0 = nothing in the hands
+  swapPhase = 1
+  swapT = 0
+  aimLevel = 0
+  applyAim()
+  fireT = math.max(fireT, 0.6)
+end
+
+function equipFromFists(k)
+  unarmed = false
+  if k ~= nil and k ~= cur then switchWeapon(k) end
+  applyGunLook()
+  swapPhase = 2           -- the gun comes up from below
+  swapT = 0
+  swapK = 1
+  updateBackGun()
+  setGunVisible(gunOn)
+  if vmOn then setVm(true) end
+  log("The " .. W.name .. " is in your hands")
+end
+
+function punch()
+  punchCd = 0.55
+  punchT = 0.28
+  playSound("hit", 0.5, 1.4)
+  local yaw = math.rad(input.yaw)
+  local fx, fz = -math.sin(yaw), -math.cos(yaw)
+  for k = 1, NBOTS do
+    local e = bots[k]
+    if e ~= nil and not e.dead and e.hp > 0 then
+      local dx, dz = e.x - self.x, e.z - self.z
+      local d = math.sqrt(dx * dx + dz * dz)
+      if d < 1.9 and math.abs(e.y - self.y) < 1.4 then
+        local dot = (dx * fx + dz * fz) / math.max(d, 0.01)
+        if dot > 0.55 or d < 0.7 then
+          e.hp = e.hp - 24
+          if e.hp <= 0 then camera.hit = 2 else camera.hit = 1 end
+          if e.hp <= 0 then log("Knocked out an enemy!  " .. countAlive() .. " left") end
+          break
+        end
+      end
+    end
+  end
+end
+
 -- A smooth change, like PUBG: the gun in the hands goes down, the weapon is changed while it is down, and the new gun comes up.
 -- (the arms and the gun of the soldier, or the gun in front of you in first person, move down and up)
 function startSwap(k)
+  if unarmed then
+    equipFromFists(k)
+    return
+  end
   if swapPhase == 0 and k == cur then return end
   pendingK = k
   if swapPhase == 0 then
@@ -399,10 +457,21 @@ function updateSwap(dt)
     local e = math.min(1, swapT / 0.22)
     swapK = e * e * (3 - 2 * e)
     if swapT >= 0.22 then
-      switchWeapon(pendingK)        -- the change itself, while the gun is down
-      swapPhase = 2
-      swapT = 0
-      swapK = 1
+      if pendingK == 0 then
+        -- the gun is down: it goes to the bag, the hands are empty
+        unarmed = true
+        swapPhase = 0
+        swapK = 0
+        setGunVisible(gunOn)
+        updateBackGun()
+        if vmOn then setVm(true) end
+        log("The guns are in the bag. FIRE = punch. Tap a number or WEAPON to take a gun out")
+      else
+        switchWeapon(pendingK)      -- the change itself, while the gun is down
+        swapPhase = 2
+        swapT = 0
+        swapK = 1
+      end
     end
   else
     local e = math.min(1, swapT / 0.3)
@@ -415,6 +484,10 @@ function updateSwap(dt)
 end
 
 function nextWeapon()
+  if unarmed then
+    equipFromFists(cur)
+    return
+  end
   if #slots > 1 then
     local base = cur
     if swapPhase ~= 0 then base = pendingK end
@@ -707,6 +780,9 @@ function handleItems(dt)
   bloom = math.max(0, bloom - dt * 0.09)
   updateRecoil(dt)
   if input.buttonsPressed["Weapon"] then nextWeapon() end
+  if input.buttonsPressed["Fist"] then
+    if unarmed then equipFromFists(cur) else holsterGuns() end
+  end
   -- the weapon slots 1, 2, 3: tap a number to take that weapon out
   for i = 1, 3 do
     if input.buttonsPressed[tostring(i)] then
@@ -718,7 +794,7 @@ function handleItems(dt)
     end
   end
   updateSwap(dt)
-  if input.buttonsPressed["Aim"] then toggleAim() end
+  if input.buttonsPressed["Aim"] and not unarmed then toggleAim() end
   if input.buttonsPressed["Grenade"] then throwGrenade() end
   if input.buttonsPressed["Heal"] then useMedkit() end
   if input.buttonsPressed["Bag"] then setBag(not bagOpenState) end
@@ -764,7 +840,7 @@ function updateBackGun()
   if slots ~= nil then
     for i = 1, #slots do
       local k = slots[i]
-      if k ~= nil and i ~= cur and BACKLOOK[k] ~= nil then
+      if k ~= nil and (i ~= cur or unarmed) and BACKLOOK[k] ~= nil then
         look = BACKLOOK[k]
         break
       end
@@ -790,7 +866,8 @@ function updateBackGun()
 end
 
 function setGunVisible(on)
-  gunOn = on
+  gunOn = on            -- what you want (the guns stay hidden while they are in the bag)
+  on = on and not unarmed
   if P == nil then return end
   local key = nil
   if slots ~= nil then key = slots[cur] end
@@ -964,6 +1041,13 @@ end
 function handleShooting(dt)
   if carObj ~= nil and carObj.kind == "tank" and self.seat == 1 then
     tankFire(dt)   -- the tank driver fires the cannon, not the rifle
+    return
+  end
+  if unarmed then
+    -- the guns are in the bag: FIRE is a punch
+    punchCd = punchCd - dt
+    if punchT > 0 then punchT = punchT - dt end
+    if (input.buttonsPressed["Fire"] or input.buttons["Fire"]) and punchCd <= 0 then punch() end
     return
   end
   fireT = fireT - dt
@@ -1761,6 +1845,10 @@ function applyStancePose(moving)
     if P.head ~= nil then P.head.tilt = 80 end
     if P.helm ~= nil then P.helm.tilt = 80 end
   end
+  -- a punch: the right arm swings forward
+  if unarmed and punchT > 0 and stance ~= 2 then
+    P.armR.swing = (P.armR.swing or 14) + 75 * math.sin(math.pi * (1 - punchT / 0.28))
+  end
   -- changing the weapon: the arms and the gun go down and come up again
   if swapK > 0 and stance ~= 2 then
     P.armL.swing = P.armL.swing - 55 * swapK
@@ -2248,6 +2336,7 @@ function walkPose(dt, moving, speed, aiming, pitch)
   P.legR.swing = -legAmp * s
   local base = 66
   if aiming then base = 78 end
+  if unarmed then base = 14 end    -- empty hands: the arms hang relaxed
   -- up (+) or down (-) where you look or aim
   if tiltS == nil then tiltS = 0 end
   local wp = 0
@@ -2283,9 +2372,12 @@ end
 
 -- ===== first person: the rifle and arm stay in front of the camera =====
 function setVm(on)
-  local o = 0
-  if on then o = 1 end
   for i = 1, #VM do
+    local o = 0
+    if on then
+      -- with the guns in the bag only the hand and the sleeve are seen
+      if (not unarmed) or i >= 3 then o = 1 end
+    end
     if VM[i] ~= nil then VM[i].opacity = o end
   end
 end
@@ -2301,6 +2393,14 @@ function placeVm(dt)
   -- changing the weapon: the gun goes down (and a little to the side) and comes up again
   U = U - 0.55 * swapK
   R = R + 0.1 * swapK
+  if unarmed then
+    -- fists: the hand rests low, and goes forward when you punch
+    local pk = 0
+    if punchT > 0 then pk = math.sin(math.pi * (1 - punchT / 0.28)) end
+    U = U - 0.1 + 0.1 * pk
+    F = F - 0.05 + 0.45 * pk
+    R = R - 0.06
+  end
   if legAmp > 1 then
     R = R + math.sin(walkT) * 0.01 * (legAmp / 38)
     U = U + math.sin(walkT * 2) * 0.012 * (legAmp / 38)
@@ -2722,7 +2822,7 @@ function update(dt)
   -- the body turns to face where you run (like PUBG); it faces the camera when you aim, shoot or lie down, and it keeps its
   -- facing when you stand still (so turning the camera does not turn the soldier)
   if bodyYaw == nil then bodyYaw = input.yaw end
-  if camera.firstPerson or aimLevel > 0 or aimT > 0 or swimming or stance == 2 then
+  if camera.firstPerson or aimLevel > 0 or aimT > 0 or punchT > 0 or swimming or stance == 2 then
     local dY = ((input.yaw - bodyYaw + 540) % 360) - 180
     bodyYaw = bodyYaw + dY * math.min(1, dt * 14)
   elseif moving then
@@ -3036,6 +3136,7 @@ function walkPose(dt, moving, speed, aiming, pitch)
   P.legR.swing = -legAmp * s
   local base = 66
   if aiming then base = 78 end
+  if unarmed then base = 14 end    -- empty hands: the arms hang relaxed
   -- up (+) or down (-) where you look or aim
   if tiltS == nil then tiltS = 0 end
   local wp = 0
@@ -6591,6 +6692,7 @@ end
         scene.addButton()?.let { it.name = "1"; it.x = 14f; it.y = 88f; it.sx = 0.7f }
         scene.addButton()?.let { it.name = "2"; it.x = 26f; it.y = 88f; it.sx = 0.7f }
         scene.addButton()?.let { it.name = "3"; it.x = 38f; it.y = 88f; it.sx = 0.7f }
+        scene.addButton()?.let { it.name = "Fist"; it.x = 50f; it.y = 88f; it.sx = 0.7f }
         scene.addButton()?.let { it.name = "Crouch"; it.x = 91f; it.y = 59f; it.sx = 0.8f }
         scene.addButton()?.let { it.name = "Prone"; it.x = 91f; it.y = 82f; it.sx = 0.8f }
         Rig.apply(scene)
