@@ -26,6 +26,18 @@ class JoystickView(ctx: Context) : View(ctx) {
     private var limboUntil = 0L
     private var lastWx = 0f
     private var lastWy = 0f
+
+    /** Where the RUN button is on the screen (window coordinates). A finger that is dragged from the joystick into it starts auto-run. */
+    var runRect: android.graphics.RectF? = null
+    private var runLatch = false
+    private var runZone = false
+
+    /** True once after the finger of the joystick was dragged into the RUN button. */
+    fun consumeRun(): Boolean {
+        val r = runLatch
+        runLatch = false
+        return r
+    }
     private var claimX = -999f
     private var claimY = -999f
     private var claimTime = 0L
@@ -92,6 +104,9 @@ class JoystickView(ctx: Context) : View(ctx) {
         }
         var dx = px - ax
         var dy = py - ay
+        // the run lock, like PUBG: the finger pulled far up above the ring (about two rings) starts auto-run, and so does a finger
+        // dragged into the RUN button
+        val inLock = dy < -radius() * 2.0f && abs(dx) < radius() * 1.8f
         val len = sqrt(dx * dx + dy * dy)
         maxMove = maxOf(maxMove, sqrt((px - dnx) * (px - dnx) + (py - dny) * (py - dny)))
         if (len > maxR) { dx = dx / len * maxR; dy = dy / len * maxR }
@@ -101,6 +116,13 @@ class JoystickView(ctx: Context) : View(ctx) {
         vactive = true
         lastWx = px + loc[0]
         lastWy = py + loc[1]
+        val rr = runRect
+        val inButton = rr != null && rr.contains(lastWx, lastWy)
+        if (inLock || inButton) {
+            if (!runZone) performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)   // a short tick when it catches
+            runLatch = true
+        }
+        runZone = inLock || inButton
         invalidate()
     }
 
@@ -189,7 +211,7 @@ class JoystickView(ctx: Context) : View(ctx) {
     }
 
     fun reset() {
-        kx = 0f; ky = 0f; vjx = 0f; vjy = 0f; vactive = false; limbo = false
+        kx = 0f; ky = 0f; vjx = 0f; vjy = 0f; vactive = false; limbo = false; runZone = false
         postInvalidate()
     }
 }
