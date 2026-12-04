@@ -92,6 +92,7 @@ class ScriptEngine(private val scene: Scene, private val log: (String) -> Unit) 
     var jump = false
     var jumpPressed = false
     var joyTap = false
+    var joyRun = false
     var buttonsHeld: Map<String, Boolean> = emptyMap()
     var buttonsPressed: Map<String, Boolean> = emptyMap()
     var camPitch = 30f
@@ -421,6 +422,7 @@ class ScriptEngine(private val scene: Scene, private val log: (String) -> Unit) 
         input.set("joyMoveX", (joyX * c - joyY * s).toDouble())
         input.set("joyMoveZ", (-joyX * s - joyY * c).toDouble())
         input.set("joyTap", LuaValue.valueOf(joyTap))
+        input.set("joyRun", LuaValue.valueOf(joyRun))
         input.set("bagTap", bagTapIn)
         for ((k, v) in buttonsHeld) buttonsT.set(k, LuaValue.valueOf(v))
         for ((k, v) in buttonsPressed) pressedT.set(k, LuaValue.valueOf(v))

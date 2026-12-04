@@ -1110,6 +1110,7 @@ end
                 it.camX = editor.renderer.eyeAt(0); it.camY = editor.renderer.eyeAt(1); it.camZ = editor.renderer.eyeAt(2)
                 it.camFx = editor.renderer.fwdAt(0); it.camFy = editor.renderer.fwdAt(1); it.camFz = editor.renderer.fwdAt(2)
                 it.joyTap = joystick.consumeTap()
+                it.joyRun = joystick.consumeRun()
                 it.bagTapIn = bagTap
                 bagTap = ""
                 val tUpd = System.nanoTime()
@@ -1201,6 +1202,14 @@ end
             held[b.name] = down
             pressed[b.name] = press
             if (b.name.startsWith("jump", true)) { j = down; jp = press }
+            if (b.name == "Run") {
+                // tell the stick where RUN is, so a thumb dragged into it starts auto-run
+                if (v.visibility == View.VISIBLE && v.width > 0) {
+                    val l = IntArray(2)
+                    v.getLocationInWindow(l)
+                    joystick.runRect = android.graphics.RectF(l[0].toFloat(), l[1].toFloat(), (l[0] + v.width).toFloat(), (l[1] + v.height).toFloat())
+                } else joystick.runRect = null
+            }
         }
         btnJump = j
         btnJumpPressed = jp
