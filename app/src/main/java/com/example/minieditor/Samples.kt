@@ -983,7 +983,7 @@ function enterCar(c, seat)
   elseif seat == 1 and c.kind == "plane" then
     log("Pilot seat: joystick up / down = engine power, left / right = steer and bank. Take off: full power along the runway, then hold CLIMB. DESCEND = nose down. DRIVE = get out (after landing and stopping)")
   elseif seat == 1 and c.kind == "tank" then
-    log("Tank driver: joystick up / down = forward / back, left / right = turn (also on the spot). The cannon follows the crosshair. FIRE = shell (every 2.5 s). Enemies in front get run over. DRIVE = get out")
+    log("You sit inside the tank, fully covered. Joystick up / down = forward / back, left / right = turn (also on the spot). The cannon follows the crosshair. FIRE = shell (every 2.5 s). Enemies in front get run over. DRIVE = get out")
   elseif seat == 1 then
     log("Driver seat: joystick up = gas, down = brake / reverse, left and right = steer. You can shoot. DRIVE = get out, SEAT = other seat, JUMP = jump out")
   else
@@ -4258,7 +4258,7 @@ end
 -- DRIVABLE-VEHICLE (this word marks every vehicle for the player script: copies and renamed vehicles can be driven)
 -- Joystick up / down = forward / back, left / right = turn (also on the spot). The cannon follows the crosshair: FIRE = a shell, one every 2.5 s.
 -- It crushes enemies in front of it, stops at walls and tree trunks, and cannot go into deep water.
-SEATS = { { -0.75, -1.6, 0.85 }, { 0.75, -1.6, 0.85 }, { -0.7, 2.0, 1.05 }, { 0.7, 2.0, 1.05 } }   -- driver, front passenger, two on the back deck
+SEATS = { { -0.75, -1.7, -0.6 }, { 0.75, -1.7, -0.6 }, { -0.7, 1.9, -0.6 }, { 0.7, 1.9, -0.6 } }   -- all four sit INSIDE the hull: the armour covers them completely (driver, front passenger, two in the back)
 
 function clamp(v, a, b)
   if v < a then return a end
@@ -6229,6 +6229,8 @@ end
             }
             tPart(0f, 0.33f, -2.75f, 2.5f, 0.1f, 1.2f, col).rx = -20f                           // the sloped front
             tPart(0f, 0.5f, 2.0f, 2.3f, 0.25f, 1.6f, dcol)                                      // the engine deck at the back
+            // the two front hatches: closed plates on the hull roof over the driver and the front passenger
+            for (hx in floatArrayOf(-0.75f, 0.75f)) tPart(hx, 0.44f, -1.7f, 0.9f, 0.06f, 0.9f, dark)
             for (lx in floatArrayOf(-0.9f, 0.9f)) tPart(lx, 0.2f, -2.83f, 0.25f, 0.18f, 0.06f, floatArrayOf(1f, 0.95f, 0.7f)).emit = 0.8f
             for (p in tparts) Rig.bind(p, body)
             // the turret and the cannon are turned by the script; the small parts on the turret follow it
