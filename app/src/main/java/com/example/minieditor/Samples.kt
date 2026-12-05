@@ -937,7 +937,7 @@ function nearestCar()
     local c = cars[i]
     local dx, dz = c.x - self.x, c.z - self.z
     local d = math.sqrt(dx * dx + dz * dz)
-    if d < bd and math.abs(c.y - self.y) < 3 then best = c; bd = d end
+    if not c.wrecked and d < bd and math.abs(c.y - self.y) < 3 then best = c; bd = d end
   end
   return best
 end
@@ -1698,6 +1698,184 @@ function crossAt(ox, oy, oz, ex, ey, ez, water)
   return ox + (ex - ox) * t1, oy + (ey - oy) * t1, oz + (ez - oz) * t1
 end
 
+-- ===== vehicles can be shot: the glass cracks and breaks, and with enough damage the vehicle blows up =====
+VEH_HP = { car = 260, bike = 140, heli = 340, plane = 340, tank = 900, boat = 240 }
+-- the shape of each vehicle in its own frame: half width, lowest, highest, front z, back z
+VEH_BOX = {
+  car = { 1.0, -0.6, 1.45, -2.1, 2.1 },
+  bike = { 0.45, -0.4, 1.3, -1.1, 1.1 },
+  heli = { 0.9, -0.4, 1.55, -1.7, 4.5 },
+  plane = { 0.5, -0.5, 1.15, -4.0, 5.0 },
+  tank = { 1.6, -0.7, 1.1, -2.8, 2.8 },
+  boat = { 1.1, -0.4, 1.0, -2.6, 2.6 }
+}
+-- the glass of a vehicle: lowest, highest, half width (in the vehicle's own frame)
+VEH_GLASS = { car = { 0.25, 1.4, 0.95 }, heli = { 0.25, 1.5, 0.85 }, plane = { 0.35, 1.1, 0.45 } }
+vehFxT = 0
+
+function vehKind(c)
+  local k = c.kind
+  if k == nil then k = "car" end
+  return k
+end
+
+-- the point (x, y, z) in the vehicle's own frame (right, up, back) when it is inside the vehicle, else nil
+function vehLocal(c, x, y, z)
+  local bx = VEH_BOX[vehKind(c)]
+  if bx == nil then return nil end
+  local dx, dz = x - c.x, z - c.z
+  local r = math.rad(c.ry)
+  local cs, sn = math.cos(r), math.sin(r)
+  local lx = dx * cs - dz * sn
+  local lz = dx * sn + dz * cs
+  local ly = y - c.y
+  if math.abs(lx) <= bx[1] and ly >= bx[2] and ly <= bx[3] and lz >= bx[4] and lz <= bx[5] then
+    return lx, ly, lz
+  end
+  return nil
+end
+
+function blowUp(c)
+  if c.wrecked then return end
+  c.wrecked = true
+  c.vhp = 0
+  c.smoking = false
+  c.burn = 30
+  if carObj ~= nil and carObj.name == c.name then leaveCar(true) end
+  local gl = find(c.name .. " glass")
+  if gl ~= nil then gl.opacity = 0 end
+  c.glassGone = true
+  c.r = 0.05
+  c.g = 0.05
+  c.b = 0.05
+  log("A " .. vehKind(c) .. " blew up!")
+  explode(c.x, c.y + 0.6, c.z, 11, 240, 130)
+end
+
+function hurtVehicle(c, dmg)
+  if c.wrecked then return end
+  local full = VEH_HP[vehKind(c)] or 250
+  if c.vhp == nil then c.vhp = full end
+  c.vhp = c.vhp - dmg
+  if c.vhp <= 0 then
+    blowUp(c)
+  elseif c.vhp < full * 0.35 and not c.smoking then
+    c.smoking = true
+    log("A " .. vehKind(c) .. " is burning - it will blow up soon!")
+  end
+end
+
+-- a car tyre hit by a bullet: a few hits and it bursts (the car is slower, pulls to that side and shakes). Returns true when a tyre was hit.
+function tireShot(c, lx, ly, lz, px, py, pz, ux, uy, uz)
+  if c.wrecked or ly > 0.3 or math.abs(lx) < 0.7 then return false end
+  local i
+  if lz < 0 then
+    if math.abs(lz + 1.35) > 0.55 then return false end
+    if lx < 0 then i = 1 else i = 2 end
+  else
+    if math.abs(lz - 1.35) > 0.55 then return false end
+    if lx < 0 then i = 3 else i = 4 end
+  end
+  if c["flat" .. i] then return true end
+  local h = (c["tireHits" .. i] or 0) + 1
+  c["tireHits" .. i] = h
+  puff(px, py, pz, 0.15, 0.15, 0.15, 0.25, 1.5, 0.5, 0.35, 0.6)
+  if h >= 3 then
+    c["flat" .. i] = true
+    c.wheelsDirty = true
+    playSound("hit", 0.9, 0.5)
+    for k = 1, 5 do chunk(px, py, pz, 0.08, 0.08, 0.08, 0.06, 2.5, 2, 0.7, -ux, -uy, -uz) end
+    log("A tyre burst! The car is hard to drive")
+  else
+    playSound("hit", 0.5, 1.2)
+  end
+  return true
+end
+
+-- a bullet hit the glass: the first hit cracks it, the next one breaks it
+function glassShot(c, lx, ly, px, py, pz, ux, uy, uz)
+  local g = VEH_GLASS[vehKind(c)]
+  if g == nil or c.glassGone then return end
+  if ly < g[1] or ly > g[2] or math.abs(lx) > g[3] then return end
+  local gl = find(c.name .. " glass")
+  c.glassHits = (c.glassHits or 0) + 1
+  if c.glassHits < 2 then
+    if gl ~= nil then
+      gl.opacity = 0.4
+      gl.r = 0.85
+      gl.g = 0.9
+      gl.b = 0.95
+    end
+    for i = 1, 4 do chunk(px, py, pz, 0.7, 0.85, 0.95, 0.04, 2.5, 2, 0.7, -ux, -uy, -uz) end
+    playSound("hit", 0.6, 1.8)
+  else
+    c.glassGone = true
+    if gl ~= nil then gl.opacity = 0 end
+    for i = 1, 14 do chunk(px, py, pz, 0.7, 0.85, 0.95, 0.06, 3.5, 3, 1, -ux, -uy, -uz) end
+    playSound("hit", 0.8, 2)
+    log("The glass broke")
+  end
+end
+
+-- the path of one bullet this frame against every vehicle; true when it hit one
+function bulletVsVehicles(b, ox, oy, oz, dist)
+  local ex, ey, ez = b.x - ox, b.y - oy, b.z - oz
+  local len = math.sqrt(ex * ex + ey * ey + ez * ez)
+  if len < 0.001 then return false end
+  local ux, uy, uz = ex / len, ey / len, ez / len
+  local steps = math.max(1, math.ceil(len / 0.5))
+  local mx, mz = (ox + b.x) / 2, (oz + b.z) / 2
+  local reach = len / 2 + 7
+  for i = 1, #cars do
+    local c = cars[i]
+    if c ~= nil and not c.wrecked and not (carObj ~= nil and carObj.name == c.name) then
+      local dx, dz = c.x - mx, c.z - mz
+      if dx * dx + dz * dz < reach * reach then
+        for k = 1, steps do
+          local t = k / steps
+          local px, py, pz = ox + ex * t, oy + ey * t, oz + ez * t
+          local lx, ly, lz = vehLocal(c, px, py, pz)
+          if lx ~= nil then
+            local dmg = (b.dmg or 25) * rangeMul(dist, b.near, b.far, b.minD)
+            if vehKind(c) == "tank" then dmg = dmg * 0.15 end
+            impactFx(px, py, pz, 5, -ux, -uy, -uz)
+            local tire = false
+            if vehKind(c) == "car" then tire = tireShot(c, lx, ly, lz, px, py, pz, ux, uy, uz) end
+            if tire then dmg = dmg * 0.4 else glassShot(c, lx, ly, px, py, pz, ux, uy, uz) end
+            camera.hit = 1
+            hurtVehicle(c, dmg)
+            return true
+          end
+        end
+      end
+    end
+  end
+  return false
+end
+
+-- fire and black smoke from a wreck, smoke from a vehicle that is nearly gone
+function updateWrecks(dt)
+  vehFxT = vehFxT - dt
+  if vehFxT > 0 then return end
+  vehFxT = 0.14
+  for i = 1, #cars do
+    local c = cars[i]
+    if c ~= nil then
+      local dx, dz = c.x - self.x, c.z - self.z
+      if dx * dx + dz * dz < 14400 then
+        if c.wrecked and (c.burn or 0) > 0 then
+          c.burn = c.burn - 0.14
+          local f = puff(c.x + (math.random() - 0.5) * 1.6, c.y + 0.5, c.z + (math.random() - 0.5) * 1.6, 1, 0.45 + math.random() * 0.25, 0.08, 0.9, 1.6, 0.6, 0.6, 2.2, 0.5)
+          if f ~= nil then f.emit = 0.8 end
+          puff(c.x + (math.random() - 0.5) * 1.6, c.y + 1.1, c.z + (math.random() - 0.5) * 1.6, 0.07, 0.07, 0.07, 1.2, 2.4, 1.8, 0.5, 2.5, 0.8)
+        elseif c.smoking and not c.wrecked then
+          puff(c.x + (math.random() - 0.5) * 0.8, c.y + 0.9, c.z + (math.random() - 0.5) * 0.8, 0.18, 0.18, 0.18, 0.7, 2, 1.4, 0.4, 1.8, 0.4)
+        end
+      end
+    end
+  end
+end
+
 function updateBullets(dt)
   for i = #bullets, 1, -1 do
     local b = bullets[i]
@@ -1747,9 +1925,11 @@ function updateBullets(dt)
         end
       end
     end
-    if botHit then gone = true end
-    if botHit then
-      -- it hit an enemy: no mark on whatever lies behind
+    local vehHit = false
+    if not botHit then vehHit = bulletVsVehicles(b, ox, oy, oz, dist) end
+    if botHit or vehHit then gone = true end
+    if botHit or vehHit then
+      -- it hit an enemy or a vehicle: no mark on whatever lies behind
     elseif hit then
       local bl = math.sqrt(b.vx * b.vx + b.vy * b.vy + b.vz * b.vz) + 0.001
       local ux, uy, uz = b.vx / bl, b.vy / bl, b.vz / bl
@@ -2235,6 +2415,21 @@ function explode(x, y, z, R, dmgB, dmgP)
   dmgB = dmgB or 200
   dmgP = dmgP or 100
   playSound("boom", 1, 0.9 + math.random() * 0.2)
+  -- the vehicles near the blast take damage (full in the middle, less and less out to the edge)
+  for i = 1, #cars do
+    local c = cars[i]
+    if c ~= nil and not c.wrecked and not (carObj ~= nil and carObj.name == c.name and carObj.kind == "tank") then
+      local ddx, ddy, ddz = c.x - x, c.y - y, c.z - z
+      local dd = math.sqrt(ddx * ddx + ddy * ddy + ddz * ddz)
+      if dd < R then
+        local fall = 1
+        if dd > 2.5 then fall = 1 - (dd - 2.5) / (R - 2.5) end
+        local dm = dmgB * fall * 0.8
+        if vehKind(c) == "tank" then dm = dm * 0.3 end
+        hurtVehicle(c, dm)
+      end
+    end
+  end
   for k = 1, NBOTS do
     local e = bots[k]
     if e ~= nil and not e.dead and e.hp > 0 then
@@ -2737,6 +2932,7 @@ function update(dt)
   updateDecals(dt)
   updateGrenades(dt)
   updateShells(dt)
+  updateWrecks(dt)
   if self.dead then
     if bagOpenState then setBag(false) end
     deadT = deadT + dt
@@ -3599,8 +3795,18 @@ function update(dt)
   local driven = pl ~= nil and pl.car == self.name and pl.seat == 1
   self.driven = driven
   crashT = (crashT or 0) - dt
+  if self.wheelsDirty then self.wheelsDirty = false; placed = false end   -- a tyre was shot: put the wheels again
   -- parked and still: nothing to do (this saves a lot of work when there are many vehicles)
   if not driven and speed == 0 and placed and wheelSteer * wheelSteer < 0.01 then return end
+  -- shot tyres: the car is slower, pulls to the side of the flat tyre and shakes
+  local nf = 0
+  local lf, rf = 0, 0
+  for i = 1, 4 do
+    if self["flat" .. i] then
+      nf = nf + 1
+      if i == 1 or i == 3 then lf = lf + 1 else rf = rf + 1 end
+    end
+  end
   local throttle = 0
   local steer = 0
   if driven and input.joyActive then
@@ -3608,7 +3814,7 @@ function update(dt)
     steer = input.joyX
   end
   if throttle > 0.1 then
-    local a = 15 * throttle
+    local a = 15 * throttle * (1 - 0.15 * nf)
     if speed < 0 then a = a + 14 end
     speed = speed + a * dt
   elseif throttle < -0.1 then
@@ -3621,11 +3827,15 @@ function update(dt)
     local drag = 7 * dt
     if speed > 0 then speed = math.max(0, speed - drag) else speed = math.min(0, speed + drag) end
   end
-  speed = math.max(-9, math.min(30, speed))
+  speed = math.max(-9, math.min(30 * (1 - 0.2 * nf), speed))
   local dir = 1
   if speed < 0 then dir = -1 end
   local oldHeading = heading
   heading = heading - steer * 62 * math.min(1, math.abs(speed) / 7) * dir * dt
+  if nf > 0 then
+    local k = math.min(1, math.abs(speed) / 8)
+    heading = heading + (lf - rf) * 12 * k * dir * dt + (math.random() - 0.5) * nf * 40 * k * dt
+  end
   local r = math.rad(heading)
   local fx = -math.sin(r)
   local fz = -math.cos(r)
@@ -3676,7 +3886,9 @@ function update(dt)
       local w = WOFF[i]
       local yawW = heading
       if i <= 2 then yawW = heading + wheelSteer end
-      put(wheels[i], w[1], w[2], w[3], nx, nz, cs, sn, cp, sp, yawW, self.rx, 90)
+      local wy = w[2]
+      if self["flat" .. i] then wy = wy - 0.12 end   -- a flat tyre sits lower
+      put(wheels[i], w[1], wy, w[3], nx, nz, cs, sn, cp, sp, yawW, self.rx, 90)
     end
     local roll = -wheelSteer * 3
     put(bars[1], -0.45, 0.62, -0.62, nx, nz, cs, sn, cp, sp, heading, self.rx - 20, roll)
@@ -5967,7 +6179,7 @@ end
                 return p
             }
             // glass cabin: you can see the seats and the people sitting in them
-            carPart(0f, 0.8f, 0.1f, 1.8f, 1.1f, 2.3f, floatArrayOf(0.45f, 0.58f, 0.68f)).opacity = 0.12f
+            carPart(0f, 0.8f, 0.1f, 1.8f, 1.1f, 2.3f, floatArrayOf(0.45f, 0.58f, 0.68f)).apply { opacity = 0.12f; name = "Car " + carN + " glass" }
             carPart(0f, 1.39f, 0.1f, 1.86f, 0.08f, 2.36f, floatArrayOf(col[0] * 0.8f, col[1] * 0.8f, col[2] * 0.8f))   // roof
             carPart(0f, 0.36f, -0.85f, 1.7f, 0.22f, 0.35f, dark)                                                      // dashboard
             for (sx in floatArrayOf(-0.45f, 0.45f)) {                                                                // the two front seats
@@ -6069,7 +6281,7 @@ end
                 hparts.add(p)
                 return p
             }
-            hPart(0f, 0.85f, -0.3f, 1.6f, 1.2f, 2.0f, floatArrayOf(0.45f, 0.58f, 0.68f)).opacity = 0.12f     // glass cabin
+            hPart(0f, 0.85f, -0.3f, 1.6f, 1.2f, 2.0f, floatArrayOf(0.45f, 0.58f, 0.68f)).apply { opacity = 0.12f; name = "Heli " + heliN + " glass" }     // glass cabin
             hPart(0f, 1.5f, -0.3f, 1.7f, 0.12f, 2.2f, floatArrayOf(col[0] * 0.8f, col[1] * 0.8f, col[2] * 0.8f))   // roof
             hPart(0f, 0.15f, 3.1f, 0.3f, 0.3f, 3.0f, col)                                                     // tail boom
             hPart(0f, 0.65f, 4.4f, 0.08f, 0.9f, 0.6f, col)                                                    // tail fin
@@ -6200,7 +6412,7 @@ end
             pPart(Shape.CUBE, 0f, 0.95f, 4.3f, 0.1f, 1.3f, 1.1f, trim)                          // the fin
             pPart(Shape.CUBE, 0f, 0.3f, 4.5f, 3.4f, 0.1f, 0.9f, col)                            // the tail plane
             pPart(Shape.CUBE, 0f, 0f, -3.75f, 0.75f, 0.75f, 0.55f, dark)                        // the engine cowl
-            pPart(Shape.CUBE, 0f, 0.72f, 0.05f, 0.82f, 0.7f, 2.9f, floatArrayOf(0.45f, 0.58f, 0.68f)).opacity = 0.12f   // the glass cockpit
+            pPart(Shape.CUBE, 0f, 0.72f, 0.05f, 0.82f, 0.7f, 2.9f, floatArrayOf(0.45f, 0.58f, 0.68f)).apply { opacity = 0.12f; name = "Plane " + planeN + " glass" }   // the glass cockpit
             pPart(Shape.CUBE, 0f, 0.38f, -0.2f, 0.5f, 0.08f, 0.5f, fabric)                      // the two seats
             pPart(Shape.CUBE, 0f, 0.38f, 1.2f, 0.5f, 0.08f, 0.5f, fabric)
             pPart(Shape.CUBE, 0f, 0.62f, -1.45f, 0.8f, 0.2f, 0.12f, dark)                       // the dashboard
