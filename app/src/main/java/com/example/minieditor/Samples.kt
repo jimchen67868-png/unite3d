@@ -1081,6 +1081,7 @@ function carRide(dt)
     return
   end
   local st = seatDef(c, self.seat or 1)
+  if runBtn ~= nil then runBtn.opacity = 0 end
   camera.lift = st[4] or 0     -- the camera pivot stays up on the vehicle even when the body sits low inside it
   local r = math.rad(c.ry)
   self.x = c.x + math.cos(r) * st[1] + math.sin(r) * st[2]
@@ -1805,7 +1806,6 @@ function updateStance(dt, moving, swimmingNow)
       else
         sprintOn = not sprintOn
         if sprintOn then
-          stance = 0
           log("Running - it stops when you stop. Drag the joystick into RUN and let go to run on its own")
         end
       end
@@ -1817,14 +1817,17 @@ function updateStance(dt, moving, swimmingNow)
     if input.joyRun and not autoRun then
       autoRun = true
       sprintOn = true
-      stance = 0
       log("Auto-run: you keep running forward. Tap RUN to stop")
+    end
+    -- the RUN button is hidden: it shows while the joystick finger is held out (drag over it and let go = auto-run), and while auto-run is on (tap it to stop)
+    if runBtn == nil then runBtn = find("Run") end
+    if runBtn ~= nil then
+      if input.joyFast or autoRun then runBtn.opacity = 1 else runBtn.opacity = 0 end
     end
     -- the joystick finger held out past the ring: a fast run while you hold it (further up = auto-run, above)
     if input.joyFast then
       sprintOn = true
       sprintIdle = 0
-      stance = 0
     end
     if sprintOn then
       if moving then sprintIdle = 0 else sprintIdle = sprintIdle + dt end
@@ -2807,10 +2810,15 @@ function update(dt)
   if swimming then sp = 3.2 elseif self.inWater then sp = 4 end
   if aimLevel > 0 and not swimming then sp = sp * 0.6 end
   if not swimming then
+    -- standing up from a crouch or from lying takes a moment: until the body is up you still move slowly, and the run starts only then
+    local rising = stance == 0 and curSy < STANCE_SY[0] - 0.12
     if stance == 1 then
       sp = sp * 0.55
     elseif stance == 2 then
       sp = sp * 0.28
+    elseif rising then
+      local f = (curSy - STANCE_SY[2]) / (STANCE_SY[0] - STANCE_SY[2])
+      sp = sp * (0.28 + 0.72 * math.max(0, math.min(1, f)))
     elseif sprintOn and aimLevel == 0 and aimT <= 0 then
       sp = sp * 1.55
     end
@@ -4275,7 +4283,7 @@ end
 -- DRIVABLE-VEHICLE (this word marks every vehicle for the player script: copies and renamed vehicles can be driven)
 -- Joystick up / down = forward / back, left / right = turn (also on the spot). The cannon follows the crosshair: FIRE = a shell, one every 2.5 s.
 -- It crushes enemies in front of it, stops at walls and tree trunks, and cannot go into deep water.
-SEATS = { { -0.75, -1.7, -0.6, 5.5 }, { 0.75, -1.7, -0.6, 5.5 }, { -0.7, 1.9, -0.6, 5.5 }, { 0.7, 1.9, -0.6, 5.5 } }   -- x, z, height of the body (all four sit inside the hull), and the lift of the camera: the camera and the aim stay on top of the tank
+SEATS = { { -0.75, -1.7, -0.6, 4.0 }, { 0.75, -1.7, -0.6, 4.0 }, { -0.7, 1.9, -0.6, 4.0 }, { 0.7, 1.9, -0.6, 4.0 } }   -- x, z, height of the body (all four sit inside the hull), and the lift of the camera: the camera and the aim stay on top of the tank
 
 function clamp(v, a, b)
   if v < a then return a end
