@@ -2777,7 +2777,8 @@ function update(dt)
     if self.hp <= 0 then leaveCar(true) else carRide(dt) return end
   end
 
-  camera.lift = 0
+  -- on foot the 3rd person camera (and so the aim) is higher: raise this number for more, lower it for less (the 1st person eye stays as it is)
+  if camera.firstPerson then camera.lift = 0 else camera.lift = 0.9 end
   -- move
   local mx, mz = 0, 0
   if input.joyActive then
@@ -4274,7 +4275,7 @@ end
 -- DRIVABLE-VEHICLE (this word marks every vehicle for the player script: copies and renamed vehicles can be driven)
 -- Joystick up / down = forward / back, left / right = turn (also on the spot). The cannon follows the crosshair: FIRE = a shell, one every 2.5 s.
 -- It crushes enemies in front of it, stops at walls and tree trunks, and cannot go into deep water.
-SEATS = { { -0.75, -1.7, -0.6, 2.8 }, { 0.75, -1.7, -0.6, 2.8 }, { -0.7, 1.9, -0.6, 2.8 }, { 0.7, 1.9, -0.6, 2.8 } }   -- x, z, height of the body (all four sit inside the hull), and the lift of the camera: the camera and the aim stay on top of the tank
+SEATS = { { -0.75, -1.7, -0.6, 5.5 }, { 0.75, -1.7, -0.6, 5.5 }, { -0.7, 1.9, -0.6, 5.5 }, { 0.7, 1.9, -0.6, 5.5 } }   -- x, z, height of the body (all four sit inside the hull), and the lift of the camera: the camera and the aim stay on top of the tank
 
 function clamp(v, a, b)
   if v < a then return a end

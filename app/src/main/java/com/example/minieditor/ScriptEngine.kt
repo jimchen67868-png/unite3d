@@ -98,6 +98,8 @@ class ScriptEngine(private val scene: Scene, private val log: (String) -> Unit) 
     var camPitch = 30f
     var fpOn = false
     var camTargetName = "Player"
+    var camLift = 0f
+    var joyFast = false
     /** Set by scripts with camera.dist = number (3rd person camera distance); the app takes it and clears it. */
     @Volatile var distOut: Float? = null
     private var distPushed = Float.NaN
@@ -423,6 +425,7 @@ class ScriptEngine(private val scene: Scene, private val log: (String) -> Unit) 
         input.set("joyMoveZ", (-joyX * s - joyY * c).toDouble())
         input.set("joyTap", LuaValue.valueOf(joyTap))
         input.set("joyRun", LuaValue.valueOf(joyRun))
+        input.set("joyFast", LuaValue.valueOf(joyFast))
         input.set("bagTap", bagTapIn)
         for ((k, v) in buttonsHeld) buttonsT.set(k, LuaValue.valueOf(v))
         for ((k, v) in buttonsPressed) pressedT.set(k, LuaValue.valueOf(v))
@@ -451,6 +454,7 @@ class ScriptEngine(private val scene: Scene, private val log: (String) -> Unit) 
         fpPushed = fpOn
         camera.set("firstPerson", LuaValue.valueOf(fpOn))
         camera.set("target", camTargetName)
+        camera.set("lift", camLift.toDouble())
         camera.set("yaw", camYaw.toDouble())
         camera.set("pitch", camPitch.toDouble())
         camera.set("x", camX.toDouble())
@@ -463,6 +467,7 @@ class ScriptEngine(private val scene: Scene, private val log: (String) -> Unit) 
 
     private fun pullCamera() {
         num(camera, "dist")?.let { if (it != distPushed) { distPushed = it; distOut = it } }
+        num(camera, "lift")?.let { camLift = it }
         num(camera, "fov")?.let { if (it != fovPushed) { fovPushed = it; fovOut = it } }
         num(camera, "hit")?.let { if (it > 0f) { hitOut = it.toInt().coerceIn(1, 2); camera.set("hit", 0.0) } }
         val bt = camera.get("bagText")
