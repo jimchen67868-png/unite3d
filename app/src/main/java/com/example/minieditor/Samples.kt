@@ -113,7 +113,8 @@ WEAPONS = {
   smg     = { name = "UMP45",  mag = 25, dmg = 16, rate = 0.075, spread = 0.018,  auto = true,  pellets = 1, speed = 340, life = 0.8, ammo = "r9",   reload = 1.8, recoil = 0.3,  pitch = 1.25, vol = 0.65, assist = true,  len = 0.75, thick = 0.9 },
   pistol  = { name = "P1911",  mag = 12, dmg = 26, rate = 0.2,   spread = 0.012,  auto = false, pellets = 1, speed = 380, life = 0.8, ammo = "r9",   reload = 1.4, recoil = 0.6,  pitch = 1.45, vol = 0.6,  assist = true,  len = 0.5,  thick = 0.8 },
   shotgun = { name = "S12K",   mag = 5,  dmg = 12, rate = 0.85,  spread = 0.07,   auto = false, pellets = 9, speed = 220, life = 0.3, ammo = "g12",  reload = 2.7, recoil = 1.6,  pitch = 0.6,  vol = 1.0,  assist = false, len = 0.95, thick = 1.3 },
-  sniper  = { name = "Kar98k", mag = 5,  dmg = 95, rate = 1.5,   spread = 0.0015, auto = false, pellets = 1, speed = 650, life = 1.2, ammo = "r762", reload = 3.2, recoil = 1.8,  pitch = 0.5,  vol = 1.0,  assist = false, len = 1.35, thick = 0.9 }
+  sniper  = { name = "Kar98k", mag = 5,  dmg = 95, rate = 1.5,   spread = 0.0015, auto = false, pellets = 1, speed = 650, life = 1.2, ammo = "r762", reload = 3.2, recoil = 1.8,  pitch = 0.5,  vol = 1.0,  assist = false, len = 1.35, thick = 0.9 },
+  rocket  = { name = "RPG-7",  mag = 1,  dmg = 0,  rate = 1.0,   spread = 0.004,  auto = false, pellets = 1, speed = 40, life = 6.0, ammo = "rkt",  reload = 3.0, recoil = 2.2,  pitch = 0.45, vol = 1.0,  assist = false, len = 1.15, thick = 1.7, rocket = true }
 }
 -- shooting distance: full damage up to "near" metres, then less and less until "far" metres, where the bullet is gone
 -- (at "far" the damage is "minD" times the full damage)
@@ -122,6 +123,7 @@ WEAPONS.smg.near, WEAPONS.smg.far, WEAPONS.smg.minD = 25, 120, 0.4
 WEAPONS.pistol.near, WEAPONS.pistol.far, WEAPONS.pistol.minD = 20, 100, 0.4
 WEAPONS.shotgun.near, WEAPONS.shotgun.far, WEAPONS.shotgun.minD = 8, 50, 0.15
 WEAPONS.sniper.near, WEAPONS.sniper.far, WEAPONS.sniper.minD = 200, 750, 0.85
+WEAPONS.rocket.near, WEAPONS.rocket.far, WEAPONS.rocket.minD = 200, 500, 1
 
 -- after you stop shooting, the view settles back down by the amount the gun kicked it up
 -- (what you already pulled down by hand counts as settled)
@@ -149,9 +151,10 @@ WEAPONS.pistol.ads = { 44 }
 WEAPONS.shotgun.ads = { 42 }
 WEAPONS.sniper.ads = { 12.5, 6.3 }
 WEAPONS.sniper.scope = true
+WEAPONS.rocket.ads = { 40 }
 aimLevel = 0
-AMMONAMES = { r556 = "5.56", r9 = "9mm", g12 = "12 gauge", r762 = "7.62" }
-AMMOCAP = { r556 = 240, r9 = 150, g12 = 40, r762 = 40 }
+AMMONAMES = { r556 = "5.56", r9 = "9mm", g12 = "12 gauge", r762 = "7.62", rkt = "rocket" }
+AMMOCAP = { r556 = 240, r9 = 150, g12 = 40, r762 = 40, rkt = 12 }
 MAXWEAPONS = 3
 MAXGREN = 5
 MAXMED = 4
@@ -208,11 +211,11 @@ function start()
   rippleT = 0
   strokeT = 0
   -- the bag: weapons (max 3), ammo of four kinds, grenades and medkits
-  slots = { "rifle", "sniper", "pistol" }
+  slots = { "rifle", "rocket", "pistol" }      -- you start with a rifle, a rocket launcher and a pistol
   cur = 1
   W = WEAPONS[slots[cur]]
-  mags = { rifle = 30, sniper = WEAPONS.sniper.mag, pistol = 12 }
-  ammoBag = { r556 = 90, r9 = 36, g12 = 0, r762 = 25 }
+  mags = { rifle = 30, rocket = WEAPONS.rocket.mag, pistol = 12 }
+  ammoBag = { r556 = 90, r9 = 36, g12 = 0, r762 = 25, rkt = 10 }
   grenades = 2
   medkits = 1
   bagOpenState = false
@@ -534,7 +537,7 @@ function addWeapon(key, magOverride)
 end
 
 -- ===== dropping a weapon =====
-ACOL = { r556 = { 0.95, 0.8, 0.15 }, r9 = { 0.95, 0.5, 0.1 }, g12 = { 0.85, 0.2, 0.2 }, r762 = { 0.25, 0.45, 0.95 } }
+ACOL = { r556 = { 0.95, 0.8, 0.15 }, r9 = { 0.95, 0.5, 0.1 }, g12 = { 0.85, 0.2, 0.2 }, r762 = { 0.25, 0.45, 0.95 }, rkt = { 0.35, 0.5, 0.3 } }
 
 -- puts a small thing on the ground in front of the player: kind = "weapon", "med", "ammo" or "gren"
 function placeDrop(kind, key, amt, sx, sy, sz, r, g, b)
@@ -569,7 +572,7 @@ function spawnDrop(key, m)
 end
 
 -- ammo: a pack of bullets is dropped each time (30 / 25 / 5 / 5 by kind)
-DROPPACK = { r556 = 30, r9 = 25, g12 = 5, r762 = 5 }
+DROPPACK = { r556 = 30, r9 = 25, g12 = 5, r762 = 5, rkt = 1 }
 
 function dropAmmo(key)
   if self.car ~= nil then log("Get out of the vehicle first") return end
@@ -681,6 +684,7 @@ function collectLoot()
   if (self.addR9 or 0) > 0 then addAmmo("r9", self.addR9); self.addR9 = 0 end
   if (self.addG12 or 0) > 0 then addAmmo("g12", self.addG12); self.addG12 = 0 end
   if (self.addR762 or 0) > 0 then addAmmo("r762", self.addR762); self.addR762 = 0 end
+  if (self.addRkt or 0) > 0 then addAmmo("rkt", self.addRkt); self.addRkt = 0 end
   if (self.addGren or 0) > 0 then
     grenades = math.min(MAXGREN, grenades + self.addGren)
     self.addGren = 0
@@ -820,7 +824,8 @@ GUNSHOW = {
   smg     = { s2 = 1, s3 = 1, s4 = 1 },
   pistol  = { s3 = 1 },
   shotgun = { g2 = 1, g3 = 1, g4 = 1, g6 = 1 },
-  sniper  = { g2 = 1, g3 = 1, g4 = 1, g5 = 1, g6 = 1, g7 = 1 }
+  sniper  = { g2 = 1, g3 = 1, g4 = 1, g5 = 1, g6 = 1, g7 = 1 },
+  rocket  = { g2 = 1, g3 = 1, g6 = 1 }
 }
 SHORTLEN = { smg = 0.34, pistol = 0.22 }
 gunOn = false
@@ -830,7 +835,8 @@ bodyShown = true
 BACKLOOK = {
   rifle   = { len = 0.95, th = 0.07, r1 = 0.17, g1 = 0.17, b1 = 0.19, r2 = 0.06, g2 = 0.06, b2 = 0.07, rl = 0.30 },
   sniper  = { len = 1.25, th = 0.07, r1 = 0.24, g1 = 0.20, b1 = 0.12, r2 = 0.12, g2 = 0.12, b2 = 0.13, rl = 0.34 },
-  shotgun = { len = 0.85, th = 0.09, r1 = 0.28, g1 = 0.20, b1 = 0.12, r2 = 0.10, g2 = 0.10, b2 = 0.11, rl = 0.24 }
+  shotgun = { len = 0.85, th = 0.09, r1 = 0.28, g1 = 0.20, b1 = 0.12, r2 = 0.10, g2 = 0.10, b2 = 0.11, rl = 0.24 },
+  rocket  = { len = 1.1, th = 0.15, r1 = 0.22, g1 = 0.28, b1 = 0.18, r2 = 0.10, g2 = 0.12, b2 = 0.09, rl = 0.40 }
 }
 
 -- shows a long gun from the bag on the back (the first one that is not in the hands), or nothing when there is none
@@ -1108,7 +1114,7 @@ function carRide(dt)
     fpWas = fp
     local o = 1
     if fp then o = 0 end
-    for _, nm in ipairs({ "head", "helm", "torso", "pack", "legL", "legR", "armL", "armR" }) do
+    for _, nm in ipairs({ "head", "helm", "torso", "pack", "legL", "legR", "shinL", "shinR", "armL", "armR" }) do
       if P[nm] ~= nil then P[nm].opacity = o end
     end
     if P.handL ~= nil then P.handL.opacity = o end
@@ -1133,6 +1139,7 @@ function carRide(dt)
   local leg = c.legSwing or 80
   if P.legL ~= nil then P.legL.swing = leg end
   if P.legR ~= nil then P.legR.swing = leg end
+  if P.shinL ~= nil then P.shinL.swing = -leg; P.shinR.swing = -leg end   -- the shins hang down
   -- aim up / down: the head, the arms and the gun follow where you look (like on foot)
   if tiltS == nil then tiltS = 0 end
   local wp = -camera.pitch
@@ -1636,6 +1643,10 @@ function shoot()
   playSound("shot", W.vol, W.pitch * (0.97 + math.random() * 0.06))
   local fx0, fy0, fz0, ox, oy, oz = aimDir(W.assist)
   muzzleFlash(ox, oy, oz)
+  if W.rocket then
+    launchRocket(fx0, fy0, fz0, ox, oy, oz)
+    return
+  end
   local sp = W.spread + bloom
   if legAmp > 1 then sp = sp * 1.6 end
   if aimLevel > 0 then sp = sp * 0.4 end
@@ -1713,6 +1724,8 @@ VEH_BOX = {
 -- the glass of a vehicle: lowest, highest, half width (in the vehicle's own frame)
 VEH_GLASS = { car = { 0.25, 1.4, 0.95 }, heli = { 0.25, 1.5, 0.85 }, plane = { 0.35, 1.1, 0.45 } }
 vehFxT = 0
+-- how strong a blast (a grenade, a tank shell, a vehicle exploding) is against vehicles: raise it for more damage
+VEH_BLAST = 3.0
 
 function vehKind(c)
   local k = c.kind
@@ -2056,13 +2069,22 @@ function applyStancePose(moving)
   if stance == 1 then
     local st = 0
     if moving then st = 6 * math.sin(walkT) end
-    P.legL.swing = 50 + st
-    P.legR.swing = 50 - st
+    if P.shinL ~= nil then
+      -- a real crouch: the thighs go forward, the knees bend, the feet stay under the body
+      P.legL.swing = 55 + st
+      P.legR.swing = 55 - st
+      P.shinL.swing = -96 - st
+      P.shinR.swing = -96 + st
+    else
+      P.legL.swing = 50 + st
+      P.legR.swing = 50 - st
+    end
   elseif stance == 2 then
     local st = 0
     if moving then st = 8 * math.sin(walkT * 0.7) end
     P.legL.swing = st
     P.legR.swing = -st
+    if P.shinL ~= nil then P.shinL.swing = 0; P.shinR.swing = 0 end
     P.armL.swing = 150
     P.armR.swing = 150
     local g = 88 + (tiltS or 0) * 0.2
@@ -2103,6 +2125,59 @@ function camDir()
     fx, fy, fz = camera.fx / l, camera.fy / l, camera.fz / l
   end
   return fx, fy, fz
+end
+
+-- the rocket launcher: a rocket flies slowly at first, then faster, with smoke and fire behind it, and blows up where it hits
+function launchRocket(dx, dy, dz, ox, oy, oz)
+  local ok, s = pcall(spawn, "cube", ox + dx * 0.9, oy + dy * 0.9, oz + dz * 0.9)
+  if not ok then
+    log("Too many objects - cannot fire")
+    mag = mag + 1
+    storeAmmo()
+    return
+  end
+  s.sx = 0.12
+  s.sy = 0.12
+  s.sz = 0.75
+  s.r = 0.3
+  s.g = 0.34
+  s.b = 0.26
+  s.emit = 0.2
+  s.shadow = false
+  s.ry = math.deg(math.atan2(dx, dz))
+  s.rx = -math.deg(math.asin(math.max(-1, math.min(1, dy))))
+  s.spd = 35
+  s.vx = dx * s.spd
+  s.vy = dy * s.spd
+  s.vz = dz * s.spd
+  s.life = W.life
+  s.rocket = true
+  shells[#shells + 1] = s
+  playSound("boom", 0.8, 1.7)
+  -- the back blast: smoke and fire behind the launcher
+  for i = 1, 6 do
+    local bx = ox - dx * (0.6 + i * 0.35) + (math.random() - 0.5) * 0.5
+    local by = oy - dy * (0.6 + i * 0.35) + (math.random() - 0.5) * 0.4
+    local bz = oz - dz * (0.6 + i * 0.35) + (math.random() - 0.5) * 0.5
+    puff(bx, by, bz, 0.8, 0.8, 0.8, 0.5, 2.2, 1.1, 0.5, 0.4, 0.3)
+  end
+  local fl = puff(ox - dx * 0.8, oy - dy * 0.8, oz - dz * 0.8, 1, 0.6, 0.15, 0.7, 1.5, 0.25, 0.8, 0, 0.1)
+  if fl ~= nil then fl.emit = 1 end
+  camera.pitch = camera.pitch - W.recoil
+  recoilAcc = math.min(25, recoilAcc + W.recoil)
+  sinceShot = 0
+  lastPitch = camera.pitch
+end
+
+-- true when the point is inside a vehicle (not the one the player sits in)
+function pointInVehicle(x, y, z)
+  for i = 1, #cars do
+    local c = cars[i]
+    if c ~= nil and not (carObj ~= nil and carObj.name == c.name) then
+      if vehLocal(c, x, y, z) ~= nil then return true end
+    end
+  end
+  return false
 end
 
 function tankFire(dt)
@@ -2147,7 +2222,26 @@ function updateShells(dt)
   for i = #shells, 1, -1 do
     local s = shells[i]
     s.life = s.life - dt
-    s.vy = s.vy - 1.5 * dt
+    if s.rocket then
+      -- a rocket speeds up (35 to 95 m/s) and leaves smoke and a flame
+      s.spd = math.min(95, (s.spd or 35) + 60 * dt)
+      local sp0 = math.sqrt(s.vx * s.vx + s.vy * s.vy + s.vz * s.vz)
+      if sp0 > 0.01 then
+        local kk = s.spd / sp0
+        s.vx = s.vx * kk
+        s.vy = s.vy * kk - 0.4 * dt
+        s.vz = s.vz * kk
+      end
+      s.trailT = (s.trailT or 0) - dt
+      if s.trailT <= 0 then
+        s.trailT = 0.03
+        puff(s.x, s.y, s.z, 0.78, 0.78, 0.78, 0.35, 1.8, 1.0, 0.45, 0.2, 0.12)
+        local fl = puff(s.x, s.y, s.z, 1, 0.55, 0.12, 0.3, 0.4, 0.12, 0.8, 0, 0.05)
+        if fl ~= nil then fl.emit = 1 end
+      end
+    else
+      s.vy = s.vy - 1.5 * dt
+    end
     local dx, dy, dz = s.vx * dt, s.vy * dt, s.vz * dt
     local n = math.ceil(math.sqrt(dx * dx + dy * dy + dz * dz) / 0.5)
     if n < 1 then n = 1 end
@@ -2159,7 +2253,7 @@ function updateShells(dt)
       x, y, z = x + sx, y + sy, z + sz
       local g = groundHeight(x, z)
       local wy = waterHeight(x, z)
-      if pointInWall(x, y, z) or treeAt(x, y, z) or (g ~= nil and y < g) or (wy ~= nil and y < wy) or (#nearCars > 0 and carAt(x, y, z)) then
+      if pointInWall(x, y, z) or treeAt(x, y, z) or (g ~= nil and y < g) or (wy ~= nil and y < wy) or (#nearCars > 0 and carAt(x, y, z)) or pointInVehicle(x, y, z) then
         boom = true
         break
       end
@@ -2175,7 +2269,11 @@ function updateShells(dt)
     s.x, s.y, s.z = x, y, z
     s.ry = math.deg(math.atan2(s.vx, s.vz))
     if boom or s.life <= 0 then
-      explode(x, y + 0.2, z, 8, 220, 60)
+      if s.rocket then
+        explode(x, y + 0.2, z, 9, 260, 70)
+      else
+        explode(x, y + 0.2, z, 8, 220, 60)
+      end
       destroy(s)
       table.remove(shells, i)
     end
@@ -2451,11 +2549,12 @@ function explode(x, y, z, R, dmgB, dmgP)
     if c ~= nil and not c.wrecked and not (carObj ~= nil and carObj.name == c.name and carObj.kind == "tank") then
       local ddx, ddy, ddz = c.x - x, c.y - y, c.z - z
       local dd = math.sqrt(ddx * ddx + ddy * ddy + ddz * ddz)
+      dd = math.max(0, dd - 1.8)       -- a vehicle is big: the blast reaches its side, not only its middle
       if dd < R then
         local fall = 1
         if dd > 2.5 then fall = 1 - (dd - 2.5) / (R - 2.5) end
-        local dm = dmgB * fall * 0.8
-        if vehKind(c) == "tank" then dm = dm * 0.3 end
+        local dm = dmgB * fall * VEH_BLAST
+        if vehKind(c) == "tank" then dm = dm * 0.5 end    -- armour
         hurtVehicle(c, dm, true)
       end
     end
@@ -2546,7 +2645,7 @@ function findParts()
   local n = self.name
   P = {
     head = find(n .. " head"), helm = find(n .. " helm"), torso = find(n .. " torso"), pack = find(n .. " pack"),
-    armL = find(n .. " armL"), armR = find(n .. " armR"), legL = find(n .. " legL"), legR = find(n .. " legR"),
+    armL = find(n .. " armL"), armR = find(n .. " armR"), legL = find(n .. " legL"), legR = find(n .. " legR"), shinL = find(n .. " shinL"), shinR = find(n .. " shinR"),
     gun = find(n .. " gun"), g2 = find(n .. " g2"), g3 = find(n .. " g3"), g4 = find(n .. " g4"), g5 = find(n .. " g5"),
     g6 = find(n .. " g6"), g7 = find(n .. " g7"), handL = find(n .. " handL"), handR = find(n .. " handR"),
     s1 = find(n .. " s1"), s2 = find(n .. " s2"), s3 = find(n .. " s3"), s4 = find(n .. " s4"),
@@ -2577,6 +2676,11 @@ function walkPose(dt, moving, speed, aiming, pitch)
   local s = math.sin(walkT)
   P.legL.swing = legAmp * s
   P.legR.swing = -legAmp * s
+  -- the knees bend a little while walking (the leg that swings forward folds its shin back)
+  if P.shinL ~= nil then
+    P.shinL.swing = -legAmp * 0.9 * math.max(0, 0.35 - s)
+    P.shinR.swing = -legAmp * 0.9 * math.max(0, 0.35 + s)
+  end
   local base = 66
   if aiming then base = 78 end
   if unarmed then base = 14 end    -- empty hands: the arms hang relaxed
@@ -2601,6 +2705,7 @@ function fallPose(t, groundY)
   self.y = groundY + 0.9 - 0.7 * k
   P.legL.swing = 0
   P.legR.swing = 0
+  if P.shinL ~= nil then P.shinL.swing = 0; P.shinR.swing = 0 end
   P.armL.swing = 55 + 80 * k
   P.armR.swing = 55 + 80 * k
   setTilt(0, false)
@@ -3225,7 +3330,7 @@ function update(dt)
     fpWas = fp
     local o = 1
     if fp then o = 0 end
-    for _, nm in ipairs({ "head", "helm", "torso", "pack", "legL", "legR", "armL", "armR" }) do
+    for _, nm in ipairs({ "head", "helm", "torso", "pack", "legL", "legR", "shinL", "shinR", "armL", "armR" }) do
       if P[nm] ~= nil then P[nm].opacity = o end
     end
     if P.handL ~= nil then P.handL.opacity = o end
@@ -3295,7 +3400,7 @@ function start()
   self.dead = false
   self.vy = 0
   -- what this soldier carries: it is dropped in a loot crate when he dies
-  loot = { med = 0, gren = 0, a556 = 0, a9 = 0, g12 = 0, a762 = 0, weapon = "rifle", name = "M416" }
+  loot = { med = 0, gren = 0, a556 = 0, a9 = 0, g12 = 0, a762 = 0, aRkt = 0, weapon = "rifle", name = "M416" }
   local wr = math.random()
   if wr < 0.4 then
     loot.weapon = "rifle"; loot.name = "M416"; loot.a556 = 30 + math.random(0, 30)
@@ -3307,6 +3412,9 @@ function start()
     loot.weapon = "pistol"; loot.name = "P1911"; loot.a9 = 12 + math.random(0, 12)
   else
     loot.weapon = "sniper"; loot.name = "Kar98k"; loot.a762 = 5 + math.random(0, 5)
+  end
+  if math.random() < 0.06 then
+    loot.weapon = "rocket"; loot.name = "RPG-7"; loot.aRkt = 1 + math.random(0, 1)
   end
   if math.random() < 0.5 then loot.med = 1 end
   if math.random() < 0.4 then loot.gren = 1 + math.random(0, 1) end
@@ -3460,6 +3568,7 @@ function lootCrate()
   if loot.a9 > 0 then player.addR9 = (player.addR9 or 0) + loot.a9 end
   if loot.g12 > 0 then player.addG12 = (player.addG12 or 0) + loot.g12 end
   if loot.a762 > 0 then player.addR762 = (player.addR762 or 0) + loot.a762 end
+  if (loot.aRkt or 0) > 0 then player.addRkt = (player.addRkt or 0) + loot.aRkt end
   if loot.gren > 0 then player.addGren = (player.addGren or 0) + loot.gren end
   if loot.med > 0 then player.addMed = (player.addMed or 0) + loot.med end
   playSound("pickup", 0.9, 0.8)
@@ -5308,8 +5417,11 @@ end
         SoldierPart("torso", -0.0065f, 0.2720f, 0.0004f, 0.8130f),
         SoldierPart("armL", -0.1601f, 0.2730f, 0.0062f, 0.7226f),
         SoldierPart("armR", 0.1592f, 0.2758f, 0.0073f, 0.7454f),
-        SoldierPart("legL", -0.1401f, -0.4323f, 0.0077f, 0.9334f),
-        SoldierPart("legR", 0.1367f, -0.4316f, 0.0058f, 0.9349f)
+        // the legs are cut at the knee: a thigh (legL, legR) and a shin (shinL, shinR) that hangs on the thigh and bends at the knee
+        SoldierPart("legL", -0.1212f, -0.2538f, 0.0102f, 0.5764f),
+        SoldierPart("legR", 0.1226f, -0.2530f, 0.0062f, 0.5758f),
+        SoldierPart("shinL", -0.1528f, -0.6310f, 0.0076f, 0.5360f),
+        SoldierPart("shinR", 0.1486f, -0.6315f, 0.0058f, 0.5351f)
     )
 
     /** The six parts of the soldier model with their vertex colours, or null if the files cannot be read (then the old build is used). */
@@ -5377,6 +5489,7 @@ end
             val tints = arrayOf(floatArrayOf(1f, 1f, 1f), floatArrayOf(0.75f, 1.2f, 0.8f), floatArrayOf(0.8f, 0.95f, 1.25f), floatArrayOf(1.25f, 0.9f, 0.75f))
             val tint = tints[outfit and 3]
             val white = floatArrayOf(1f, 1f, 1f)
+            val made = HashMap<String, SceneObject>()
             for (sp in SOLDIER) {
                 val o = scene.add(Shape.MODEL, sm[sp.name], name + " " + sp.name)
                 o.x = x + sp.cx; o.y = y + sp.cy; o.z = z + sp.cz
@@ -5386,7 +5499,10 @@ end
                 // the arms are turned inwards: the right hand and the left hand meet on the rifle
                 if (sp.name == "armL") o.ry = -27f
                 if (sp.name == "armR") o.ry = 4f
-                Rig.bind(o, root)
+                // a shin hangs on its thigh (so it follows the thigh and bends at the knee); everything else hangs on the body
+                val par = if (sp.name == "shinL") made["legL"] else if (sp.name == "shinR") made["legR"] else null
+                Rig.bind(o, par ?: root)
+                made[sp.name] = o
             }
         } else {
             body("head", "head", Shape.SPHERE, 0f, 0.72f, 0f, 1f, 1f, 1f, skin)
@@ -6806,10 +6922,10 @@ end
             o.collider = 2; o.emit = 0.35f; o.shadow = false
         }
         // four kinds of ammo (colour coded): 5.56 yellow, 9mm orange, 12 gauge red, 7.62 blue
-        val ammoField = arrayOf("addR556", "addR9", "addG12", "addR762")
-        val ammoAmt = intArrayOf(30, 24, 6, 8)
-        val ammoCol = arrayOf(floatArrayOf(0.95f, 0.8f, 0.15f), floatArrayOf(0.95f, 0.5f, 0.1f), floatArrayOf(0.85f, 0.2f, 0.2f), floatArrayOf(0.25f, 0.45f, 0.95f))
-        val ammoPick = intArrayOf(0, 0, 0, 1, 1, 2, 3)
+        val ammoField = arrayOf("addR556", "addR9", "addG12", "addR762", "addRkt")
+        val ammoAmt = intArrayOf(30, 24, 6, 8, 2)
+        val ammoCol = arrayOf(floatArrayOf(0.95f, 0.8f, 0.15f), floatArrayOf(0.95f, 0.5f, 0.1f), floatArrayOf(0.85f, 0.2f, 0.2f), floatArrayOf(0.25f, 0.45f, 0.95f), floatArrayOf(0.35f, 0.5f, 0.3f))
+        val ammoPick = intArrayOf(0, 0, 0, 1, 1, 2, 3, 4)
         fun ammo(x: Float, y: Float, z: Float) {
             ammoN++
             val t = ammoPick[rnd.nextInt(ammoPick.size)]
@@ -6818,11 +6934,11 @@ end
             o.collider = 2; o.emit = 0.35f; o.shadow = false
         }
         // weapons lie around as long flat shapes in the colour of the gun
-        val weaponKeys = arrayOf("rifle", "rifle", "rifle", "rifle", "smg", "smg", "smg", "shotgun", "shotgun", "pistol", "pistol", "sniper")
-        val weaponLen = mapOf("rifle" to 1.0f, "smg" to 0.7f, "pistol" to 0.4f, "shotgun" to 0.95f, "sniper" to 1.3f)
+        val weaponKeys = arrayOf("rifle", "rifle", "rifle", "rifle", "smg", "smg", "smg", "shotgun", "shotgun", "pistol", "pistol", "sniper", "rocket")
+        val weaponLen = mapOf("rifle" to 1.0f, "smg" to 0.7f, "pistol" to 0.4f, "shotgun" to 0.95f, "sniper" to 1.3f, "rocket" to 1.2f)
         val weaponCol = mapOf(
             "rifle" to floatArrayOf(0.25f, 0.3f, 0.25f), "smg" to floatArrayOf(0.3f, 0.3f, 0.38f), "pistol" to floatArrayOf(0.35f, 0.35f, 0.35f),
-            "shotgun" to floatArrayOf(0.45f, 0.28f, 0.15f), "sniper" to floatArrayOf(0.2f, 0.34f, 0.15f)
+            "shotgun" to floatArrayOf(0.45f, 0.28f, 0.15f), "sniper" to floatArrayOf(0.2f, 0.34f, 0.15f), "rocket" to floatArrayOf(0.3f, 0.4f, 0.22f)
         )
         var weapN = 0
         fun weaponBox(x: Float, y: Float, z: Float, key: String) {
