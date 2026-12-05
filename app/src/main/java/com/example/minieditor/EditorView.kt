@@ -315,7 +315,7 @@ class EditorView(ctx: Context, val scene: Scene) : GLSurfaceView(ctx) {
                             val sens = 0.4f * (renderer.fov / 50f).coerceIn(0.12f, 1f)
                             renderer.yaw -= dx * sens
                             val fp = renderer.fpMode
-                            renderer.pitch = (renderer.pitch + dy * sens).coerceIn(if (fp) -80f else -15f, if (fp) 80f else 70f)
+                            renderer.pitch = (renderer.pitch + dy * sens).coerceIn(if (fp) -80f else -60f, if (fp) 80f else 70f)
                             requestRender()
                         }
                     }

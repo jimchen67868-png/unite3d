@@ -1111,6 +1111,7 @@ end
                 it.camFx = editor.renderer.fwdAt(0); it.camFy = editor.renderer.fwdAt(1); it.camFz = editor.renderer.fwdAt(2)
                 it.joyTap = joystick.consumeTap()
                 it.joyRun = joystick.consumeRun()
+                it.joyFast = joystick.fast
                 it.bagTapIn = bagTap
                 bagTap = ""
                 val tUpd = System.nanoTime()
@@ -1121,6 +1122,7 @@ end
                 val wantBag = it.bagOpen
                 if ((bagView.visibility == View.VISIBLE) != wantBag) bagView.visibility = if (wantBag) View.VISIBLE else View.GONE
                 camTargetName = it.camTargetName
+                editor.renderer.tpLift = it.camLift
                 it.fpRequest?.let { want ->
                     it.fpRequest = null
                     if (want != editor.renderer.fpMode) setFirstPerson(want)
@@ -1144,7 +1146,7 @@ end
                 }
                 it.pitchOut?.let { pv ->
                     val fp = editor.renderer.fpMode
-                    editor.renderer.pitch = pv.coerceIn(if (fp) -80f else -15f, if (fp) 80f else 70f)
+                    editor.renderer.pitch = pv.coerceIn(if (fp) -80f else -60f, if (fp) 80f else 70f)
                     it.pitchOut = null
                 }
             }
@@ -2733,7 +2735,7 @@ end
         val t = fpTarget ?: return
         val r = editor.renderer
         r.fpX = t.x
-        r.fpY = t.y + 0.6f * t.sy
+        r.fpY = t.y + 0.6f * t.sy + r.tpLift
         r.fpZ = t.z
     }
 

@@ -31,6 +31,8 @@ class SceneRenderer(private val scene: Scene) : GLSurfaceView.Renderer {
     @Volatile var fpHide: SceneObject? = null
     /** Play mode, 3rd person: the object the over-the-shoulder camera follows (null = free orbit camera as in the editor). */
     @Volatile var tpFollow: SceneObject? = null
+    /** Extra height of the camera pivot (and the first-person eye) above the followed object; a script sets it with camera.lift. */
+    @Volatile var tpLift = 0f
     @Volatile var tpDist = 3.6f
     fun eyeAt(i: Int): Float = eye[i]
     /** For the speed readout: how many objects were drawn in the last frame and how many cast a shadow. */
@@ -744,14 +746,21 @@ class SceneRenderer(private val scene: Scene) : GLSurfaceView.Renderer {
                 eye[0] = cam.x; eye[1] = cam.y; eye[2] = cam.z
             } else {
                 val tf = tpFollow
-                val d: Float
+                val d0: Float
                 if (playing && tf != null) {
                     // over the shoulder (like PUBG): the pivot is above and to the right of the player, so the player stands left of the crosshair
                     target[0] = tf.x + cos(y).toFloat() * 0.65f
-                    target[1] = tf.y + 0.3f * tf.sy + 0.15f
+                    target[1] = tf.y + 0.3f * tf.sy + 0.15f + tpLift
                     target[2] = tf.z - sin(y).toFloat() * 0.65f
-                    d = tpDist
-                } else d = dist
+                    d0 = tpDist
+                } else d0 = dist
+                // looking up at the sky: the camera swings low behind the player; keep it above the ground by moving it closer
+                var d = d0
+                val sinP = sin(p).toFloat()
+                if (playing && tf != null && sinP < -0.01f) {
+                    val room = target[1] - (tf.y - 0.7f)
+                    if (room < -sinP * d) d = maxOf(0.8f, room / -sinP)
+                }
                 val ex = target[0] + d * (cos(p) * sin(y)).toFloat()
                 val ey = target[1] + d * sin(p).toFloat()
                 val ez = target[2] + d * (cos(p) * cos(y)).toFloat()
