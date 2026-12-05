@@ -1699,7 +1699,8 @@ function crossAt(ox, oy, oz, ex, ey, ez, water)
 end
 
 -- ===== vehicles can be shot: the glass cracks and breaks, and with enough damage the vehicle blows up =====
-VEH_HP = { car = 260, bike = 140, heli = 340, plane = 340, tank = 900, boat = 240 }
+-- the health of each vehicle
+VEH_HP = { car = 1000, bike = 500, heli = 800, plane = 800, tank = 1900, boat = 1000 }
 -- the shape of each vehicle in its own frame: half width, lowest, highest, front z, back z
 VEH_BOX = {
   car = { 1.0, -0.6, 1.45, -2.1, 2.1 },
@@ -1740,6 +1741,7 @@ function blowUp(c)
   c.wrecked = true
   c.vhp = 0
   c.smoking = false
+  c.onFire = false
   c.burn = 30
   if carObj ~= nil and carObj.name == c.name then leaveCar(true) end
   local gl = find(c.name .. " glass")
@@ -1752,16 +1754,27 @@ function blowUp(c)
   explode(c.x, c.y + 0.6, c.z, 11, 240, 130)
 end
 
-function hurtVehicle(c, dmg)
+-- like PUBG: at 0 health the engine dies and catches fire and the vehicle explodes 5 seconds later (get out!);
+-- a big blast (a grenade, a shell, another explosion) can still blow it up at once. Helicopters and planes blow up at once.
+function hurtVehicle(c, dmg, big)
   if c.wrecked then return end
-  local full = VEH_HP[vehKind(c)] or 250
+  local k = vehKind(c)
+  local full = VEH_HP[k] or 900
   if c.vhp == nil then c.vhp = full end
   c.vhp = c.vhp - dmg
   if c.vhp <= 0 then
-    blowUp(c)
+    if big or k == "heli" or k == "plane" then
+      blowUp(c)
+    elseif not c.onFire then
+      c.onFire = true
+      c.fireT = 5
+      c.engineOff = true
+      c.smoking = false
+      log("The engine is on fire! It explodes in 5 seconds - get out!")
+    end
   elseif c.vhp < full * 0.35 and not c.smoking then
     c.smoking = true
-    log("A " .. vehKind(c) .. " is burning - it will blow up soon!")
+    log("A " .. k .. " is smoking - it is almost gone!")
   end
 end
 
@@ -1837,7 +1850,13 @@ function bulletVsVehicles(b, ox, oy, oz, dist)
           local lx, ly, lz = vehLocal(c, px, py, pz)
           if lx ~= nil then
             local dmg = (b.dmg or 25) * rangeMul(dist, b.near, b.far, b.minD)
-            if vehKind(c) == "tank" then dmg = dmg * 0.15 end
+            -- the damage zones like PUBG: the engine (the front of a car) 100%, the body 75%, the roof 50%
+            local vk = vehKind(c)
+            local mul = 0.75
+            if ly > VEH_BOX[vk][3] - 0.25 then mul = 0.5 end
+            if vk == "car" and lz < -1.0 and ly < 0.45 then mul = 1.0 end
+            if vk == "tank" then mul = 0.5 end    -- armour
+            dmg = dmg * mul
             impactFx(px, py, pz, 5, -ux, -uy, -uz)
             local tire = false
             if vehKind(c) == "car" then tire = tireShot(c, lx, ly, lz, px, py, pz, ux, uy, uz) end
@@ -1853,8 +1872,15 @@ function bulletVsVehicles(b, ox, oy, oz, dist)
   return false
 end
 
--- fire and black smoke from a wreck, smoke from a vehicle that is nearly gone
+-- fire and black smoke from a wreck, a burning vehicle (it explodes after its 5 seconds) and a vehicle that is nearly gone
 function updateWrecks(dt)
+  for i = 1, #cars do
+    local c = cars[i]
+    if c ~= nil and c.onFire and not c.wrecked then
+      c.fireT = (c.fireT or 5) - dt
+      if c.fireT <= 0 then blowUp(c) end
+    end
+  end
   vehFxT = vehFxT - dt
   if vehFxT > 0 then return end
   vehFxT = 0.14
@@ -1868,6 +1894,10 @@ function updateWrecks(dt)
           local f = puff(c.x + (math.random() - 0.5) * 1.6, c.y + 0.5, c.z + (math.random() - 0.5) * 1.6, 1, 0.45 + math.random() * 0.25, 0.08, 0.9, 1.6, 0.6, 0.6, 2.2, 0.5)
           if f ~= nil then f.emit = 0.8 end
           puff(c.x + (math.random() - 0.5) * 1.6, c.y + 1.1, c.z + (math.random() - 0.5) * 1.6, 0.07, 0.07, 0.07, 1.2, 2.4, 1.8, 0.5, 2.5, 0.8)
+        elseif c.onFire and not c.wrecked then
+          local f = puff(c.x + (math.random() - 0.5) * 1.0, c.y + 0.7, c.z + (math.random() - 0.5) * 1.0, 1, 0.4 + math.random() * 0.25, 0.08, 0.7, 1.4, 0.5, 0.6, 2, 0.4)
+          if f ~= nil then f.emit = 0.8 end
+          puff(c.x + (math.random() - 0.5) * 1.0, c.y + 1.1, c.z + (math.random() - 0.5) * 1.0, 0.08, 0.08, 0.08, 1, 2.2, 1.6, 0.5, 2.4, 0.7)
         elseif c.smoking and not c.wrecked then
           puff(c.x + (math.random() - 0.5) * 0.8, c.y + 0.9, c.z + (math.random() - 0.5) * 0.8, 0.18, 0.18, 0.18, 0.7, 2, 1.4, 0.4, 1.8, 0.4)
         end
@@ -2426,7 +2456,7 @@ function explode(x, y, z, R, dmgB, dmgP)
         if dd > 2.5 then fall = 1 - (dd - 2.5) / (R - 2.5) end
         local dm = dmgB * fall * 0.8
         if vehKind(c) == "tank" then dm = dm * 0.3 end
-        hurtVehicle(c, dm)
+        hurtVehicle(c, dm, true)
       end
     end
   end
@@ -3809,7 +3839,7 @@ function update(dt)
   end
   local throttle = 0
   local steer = 0
-  if driven and input.joyActive then
+  if driven and input.joyActive and not self.engineOff then
     throttle = input.joyY
     steer = input.joyX
   end
@@ -3985,7 +4015,7 @@ function update(dt)
   if not driven and speed == 0 and placed and wheelSteer * wheelSteer < 0.01 then return end
   local throttle = 0
   local steer = 0
-  if driven and input.joyActive then
+  if driven and input.joyActive and not self.engineOff then
     throttle = input.joyY
     steer = input.joyX
   end
@@ -4599,7 +4629,7 @@ function update(dt)
   if not driven and speed == 0 and placed and rc <= 0 then return end
   if rc > 0 then self.recoil = math.max(0, rc - dt * 2.5) end
   local throttle, steer = 0, 0
-  if driven and input.joyActive then
+  if driven and input.joyActive and not self.engineOff then
     throttle = input.joyY
     steer = input.joyX
   end
@@ -4866,7 +4896,7 @@ function update(dt)
   crashT = crashT - dt
   local throttle = 0
   local steer = 0
-  if driven and input.joyActive then
+  if driven and input.joyActive and not self.engineOff then
     throttle = input.joyY
     steer = input.joyX
   end
