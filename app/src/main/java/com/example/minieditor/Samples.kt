@@ -1081,6 +1081,7 @@ function carRide(dt)
     return
   end
   local st = seatDef(c, self.seat or 1)
+  camera.lift = st[4] or 0     -- the camera pivot stays up on the vehicle even when the body sits low inside it
   local r = math.rad(c.ry)
   self.x = c.x + math.cos(r) * st[1] + math.sin(r) * st[2]
   self.z = c.z - math.sin(r) * st[1] + math.cos(r) * st[2]
@@ -1131,8 +1132,16 @@ function carRide(dt)
   local leg = c.legSwing or 80
   if P.legL ~= nil then P.legL.swing = leg end
   if P.legR ~= nil then P.legR.swing = leg end
-  if P.armL ~= nil then P.armL.swing = arm end
-  if P.armR ~= nil then P.armR.swing = arm end
+  -- aim up / down: the head, the arms and the gun follow where you look (like on foot)
+  if tiltS == nil then tiltS = 0 end
+  local wp = -camera.pitch
+  if wp > 50 then wp = 50 elseif wp < -50 then wp = -50 end
+  tiltS = tiltS + (wp - tiltS) * math.min(1, dt * 10)
+  local lift = 0
+  if aiming then lift = tiltS end
+  if P.armL ~= nil then P.armL.swing = arm + lift end
+  if P.armR ~= nil then P.armR.swing = arm + lift end
+  setTilt(tiltS, aiming)
   -- the driver's camera swings round behind the vehicle (unless you drag the screen)
   if self.seat == 1 and c.kind ~= "heli" and c.kind ~= "tank" and not input.touching and aimT <= 0 and not input.buttons["Fire"] and math.abs(c.speed or 0) > 0.5 then
     local d = ((c.ry - input.yaw + 540) % 360) - 180
@@ -1811,6 +1820,12 @@ function updateStance(dt, moving, swimmingNow)
       stance = 0
       log("Auto-run: you keep running forward. Tap RUN to stop")
     end
+    -- the joystick finger held out past the ring: a fast run while you hold it (further up = auto-run, above)
+    if input.joyFast then
+      sprintOn = true
+      sprintIdle = 0
+      stance = 0
+    end
     if sprintOn then
       if moving then sprintIdle = 0 else sprintIdle = sprintIdle + dt end
       if sprintIdle > 0.4 then
@@ -2341,13 +2356,13 @@ function walkPose(dt, moving, speed, aiming, pitch)
   if tiltS == nil then tiltS = 0 end
   local wp = 0
   if pitch ~= nil then wp = pitch end
-  if wp > 50 then wp = 50 elseif wp < -50 then wp = -50 end
+  if wp > 70 then wp = 70 elseif wp < -70 then wp = -70 end
   tiltS = tiltS + (wp - tiltS) * math.min(1, dt * 10)
   local lift = 0
-  if aiming then lift = tiltS end
+  if not unarmed then lift = tiltS end   -- walking or aiming: the arms follow where you look
   P.armL.swing = base + lift + legAmp * 0.12 * s
   P.armR.swing = base + lift - legAmp * 0.12 * s
-  setTilt(tiltS, aiming)
+  setTilt(tiltS, not unarmed)    -- the gun tips up / down too, also when walking
   if updateBackGun ~= nil then updateBackGun() end   -- (only the player has it)
 end
 
@@ -2762,6 +2777,7 @@ function update(dt)
     if self.hp <= 0 then leaveCar(true) else carRide(dt) return end
   end
 
+  camera.lift = 0
   -- move
   local mx, mz = 0, 0
   if input.joyActive then
@@ -4258,7 +4274,7 @@ end
 -- DRIVABLE-VEHICLE (this word marks every vehicle for the player script: copies and renamed vehicles can be driven)
 -- Joystick up / down = forward / back, left / right = turn (also on the spot). The cannon follows the crosshair: FIRE = a shell, one every 2.5 s.
 -- It crushes enemies in front of it, stops at walls and tree trunks, and cannot go into deep water.
-SEATS = { { -0.75, -1.7, -0.6 }, { 0.75, -1.7, -0.6 }, { -0.7, 1.9, -0.6 }, { 0.7, 1.9, -0.6 } }   -- all four sit INSIDE the hull: the armour covers them completely (driver, front passenger, two in the back)
+SEATS = { { -0.75, -1.7, -0.6, 1.45 }, { 0.75, -1.7, -0.6, 1.45 }, { -0.7, 1.9, -0.6, 1.65 }, { 0.7, 1.9, -0.6, 1.65 } }   -- x, z, height of the body (all four sit inside the hull), and the lift of the camera: the camera and the aim stay on top of the tank
 
 function clamp(v, a, b)
   if v < a then return a end
@@ -6227,6 +6243,7 @@ end
                 tPart(sx, -0.2f, 0f, 0.8f, 0.9f, 6.0f, dark)                                    // the tracks
                 tPart(sx, 0.32f, 0f, 0.95f, 0.08f, 6.3f, dcol)                                  // the mudguards
             }
+            tPart(0f, -0.53f, 0f, 2.4f, 0.3f, 5.4f, dcol)                                       // the belly: the hull goes down to the tracks, so the crew's legs cannot be seen under it
             tPart(0f, 0.33f, -2.75f, 2.5f, 0.1f, 1.2f, col).rx = -20f                           // the sloped front
             tPart(0f, 0.5f, 2.0f, 2.3f, 0.25f, 1.6f, dcol)                                      // the engine deck at the back
             // the two front hatches: closed plates on the hull roof over the driver and the front passenger
