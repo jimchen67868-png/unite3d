@@ -1806,7 +1806,7 @@ function updateStance(dt, moving, swimmingNow)
         sprintOn = not sprintOn
         if sprintOn then
           stance = 0
-          log("Running - it stops when you stop. Drag the joystick up into RUN to run on its own")
+          log("Running - it stops when you stop. Drag the joystick into RUN and let go to run on its own")
         end
       end
     elseif input.jumpPressed and stance ~= 0 then
@@ -4274,7 +4274,7 @@ end
 -- DRIVABLE-VEHICLE (this word marks every vehicle for the player script: copies and renamed vehicles can be driven)
 -- Joystick up / down = forward / back, left / right = turn (also on the spot). The cannon follows the crosshair: FIRE = a shell, one every 2.5 s.
 -- It crushes enemies in front of it, stops at walls and tree trunks, and cannot go into deep water.
-SEATS = { { -0.75, -1.7, -0.6, 1.45 }, { 0.75, -1.7, -0.6, 1.45 }, { -0.7, 1.9, -0.6, 1.65 }, { 0.7, 1.9, -0.6, 1.65 } }   -- x, z, height of the body (all four sit inside the hull), and the lift of the camera: the camera and the aim stay on top of the tank
+SEATS = { { -0.75, -1.7, -0.6, 2.8 }, { 0.75, -1.7, -0.6, 2.8 }, { -0.7, 1.9, -0.6, 2.8 }, { 0.7, 1.9, -0.6, 2.8 } }   -- x, z, height of the body (all four sit inside the hull), and the lift of the camera: the camera and the aim stay on top of the tank
 
 function clamp(v, a, b)
   if v < a then return a end

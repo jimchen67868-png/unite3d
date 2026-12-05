@@ -31,6 +31,10 @@ class JoystickView(ctx: Context) : View(ctx) {
     var runRect: android.graphics.RectF? = null
     private var runLatch = false
     private var runZone = false
+    private var vfast = false
+
+    /** True while the finger is held out past the ring: a fast run (it stops when you let go; further up is auto-run). */
+    val fast: Boolean get() { expireLimbo(); return vactive && vfast }
 
     /** True once after the finger of the joystick was dragged into the RUN button. */
     fun consumeRun(): Boolean {
@@ -110,6 +114,7 @@ class JoystickView(ctx: Context) : View(ctx) {
         val len = sqrt(dx * dx + dy * dy)
         maxMove = maxOf(maxMove, sqrt((px - dnx) * (px - dnx) + (py - dny) * (py - dny)))
         if (len > maxR) { dx = dx / len * maxR; dy = dy / len * maxR }
+        vfast = len > radius() * 1.1f
         kx = dx; ky = dy
         vjx = dx / maxR
         vjy = -dy / maxR
@@ -118,15 +123,14 @@ class JoystickView(ctx: Context) : View(ctx) {
         lastWy = py + loc[1]
         val rr = runRect
         val inButton = rr != null && rr.contains(lastWx, lastWy)
-        if (inLock || inButton) {
-            if (!runZone) performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)   // a short tick when it catches
-            runLatch = true
-        }
+        // the finger is in the lock zone or over the RUN button: a short tick when it catches; auto-run starts when the finger is lifted there
+        if ((inLock || inButton) && !runZone) performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
         runZone = inLock || inButton
         invalidate()
     }
 
     private fun endTouch(time: Long, tapAllowed: Boolean) {
+        if (runZone) runLatch = true     // lifted in the run zone (over RUN, or far up): auto-run
         if (tapAllowed && time - downTime < 250 && maxMove < radius() * 0.2f) tapLatched = true
         pid = -1
         reset()
@@ -211,7 +215,7 @@ class JoystickView(ctx: Context) : View(ctx) {
     }
 
     fun reset() {
-        kx = 0f; ky = 0f; vjx = 0f; vjy = 0f; vactive = false; limbo = false; runZone = false
+        kx = 0f; ky = 0f; vjx = 0f; vjy = 0f; vactive = false; limbo = false; runZone = false; vfast = false
         postInvalidate()
     }
 }
