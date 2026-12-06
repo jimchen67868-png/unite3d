@@ -234,6 +234,7 @@ function start()
   -- you start with four attachments on the rifle: the 2x scope, the suppressor, the extended magazine and the vertical grip
   att = {}
   attStash = { 0, 0, 0, 0, 0, 0 }
+  attOff = { 0, 0, 0, 0, 0, 0 }
   giveAttachment(2, true)
   giveAttachment(4, true)
   giveAttachment(5, true)
@@ -576,8 +577,12 @@ for key, w in pairs(WEAPONS) do
   BASEW[key] = { mag = w.mag, spread = w.spread, recoil = w.recoil, vol = w.vol, ads = w.ads }
 end
 att = {}
-attStash = { 0, 0, 0, 0, 0, 0 }
+attStash = { 0, 0, 0, 0, 0, 0 }      -- in the bag, they are fitted by themselves to a gun that fits
+attOff = { 0, 0, 0, 0, 0, 0 }        -- taken off by you: they stay off until you put them on again
 ATTB = nil
+ATTSHORT = { "DOT", "2X", "4X", "SUPP", "MAG+", "GRIP" }
+ATTCOL = { { 0.9, 0.2, 0.2 }, { 0.2, 0.8, 0.8 }, { 0.2, 0.5, 0.95 }, { 0.3, 0.3, 0.36 }, { 0.95, 0.6, 0.1 }, { 0.55, 0.38, 0.2 } }
+ATTHEX = { "E63333", "33CCCC", "3380F2", "4D4D5C", "F29919", "8C6133" }
 
 -- which attachment fits which gun
 function attOk(key, k)
@@ -625,14 +630,16 @@ function applyAtt(key)
   end
 end
 
-function attachTo(key, k, quiet)
+function attachTo(key, k, quiet, manual)
   local a = att[key]
   if a == nil then
     a = { scope = 0, supp = false, ext = false, grip = false }
     att[key] = a
   end
   if k <= 3 then
-    if a.scope > 0 then attStash[a.scope] = attStash[a.scope] + 1 end
+    if a.scope > 0 then
+      if manual then attOff[a.scope] = attOff[a.scope] + 1 else attStash[a.scope] = attStash[a.scope] + 1 end
+    end
     a.scope = k
   elseif k == 4 then
     a.supp = true
@@ -665,6 +672,81 @@ function tryStash(quiet)
       attachTo(target, k, quiet)
     end
   end
+end
+
+function stashTotal(k)
+  return attStash[k] + attOff[k]
+end
+
+-- is attachment k on the gun key?
+function attOn(key, k)
+  local a = att[key]
+  if a == nil then return false end
+  if k <= 3 then return a.scope == k end
+  if k == 4 then return a.supp end
+  if k == 5 then return a.ext end
+  return a.grip
+end
+
+-- the extra bullets of a long magazine go back to the bag when the magazine becomes short
+function trimMag(key)
+  local w = WEAPONS[key]
+  if mags ~= nil and mags[key] ~= nil and mags[key] > w.mag then
+    local extra = mags[key] - w.mag
+    mags[key] = w.mag
+    ammoBag[w.ammo] = math.min(AMMOCAP[w.ammo], (ammoBag[w.ammo] or 0) + extra)
+  end
+end
+
+-- takes attachment k off the gun (it stays in the bag, and it is not fitted again by itself)
+function unequipAtt(key, k, quiet)
+  local a = att[key]
+  if a == nil or not attOn(key, k) then return false end
+  if k <= 3 then a.scope = 0 elseif k == 4 then a.supp = false elseif k == 5 then a.ext = false else a.grip = false end
+  attOff[k] = attOff[k] + 1
+  applyAtt(key)
+  trimMag(key)
+  if slots ~= nil and slots[cur] == key then syncAmmo() end
+  if not quiet then log(ATTNAMES[k] .. " taken off the " .. WEAPONS[key].name) end
+  return true
+end
+
+-- the bag screen: tap an attachment to put it on or take it off the gun in your hands
+function toggleAtt(k)
+  if unarmed or slots == nil or slots[cur] == nil then log("Take a gun in your hands first") return end
+  local key = slots[cur]
+  if attOn(key, k) then
+    unequipAtt(key, k)
+    return
+  end
+  if stashTotal(k) <= 0 then log("You have no " .. ATTNAMES[k]) return end
+  if not attOk(key, k) then log("The " .. ATTNAMES[k] .. " does not fit the " .. WEAPONS[key].name) return end
+  if attOff[k] > 0 then attOff[k] = attOff[k] - 1 else attStash[k] = attStash[k] - 1 end
+  attachTo(key, k, false, true)
+  syncAmmo()
+end
+
+-- the bag screen: put an attachment on the ground (one in the bag first, else the one on your gun)
+function dropAtt(k)
+  if self.car ~= nil then log("Get out of the vehicle first") return end
+  local key = nil
+  if slots ~= nil then key = slots[cur] end
+  if stashTotal(k) > 0 then
+    if attOff[k] > 0 then attOff[k] = attOff[k] - 1 else attStash[k] = attStash[k] - 1 end
+  elseif key ~= nil and attOn(key, k) then
+    unequipAtt(key, k, true)
+    attOff[k] = attOff[k] - 1
+  else
+    log("You have no " .. ATTNAMES[k] .. " to drop")
+    return
+  end
+  local c = ATTCOL[k]
+  if not placeDrop("att", k, 1, 0.22, 0.22, 0.22, c[1], c[2], c[3]) then
+    attOff[k] = attOff[k] + 1
+    return
+  end
+  playSound("pickup", 0.6, 0.7)
+  log("Dropped the " .. ATTNAMES[k] .. ". Walk over it to take it again")
 end
 
 function giveAttachment(k, quiet)
@@ -779,6 +861,10 @@ function pickDrop(d)
     grenades = math.min(MAXGREN, grenades + d.amt)
     playSound("pickup", 0.8)
     log("Grenade in the bag (" .. grenades .. ")")
+    return true
+  elseif d.kind == "att" then
+    giveAttachment(d.key, false)
+    playSound("pickup", 0.8)
     return true
   elseif d.kind == "ammo" then
     if (ammoBag[d.key] or 0) >= AMMOCAP[d.key] then return false end
@@ -918,6 +1004,16 @@ function bagLines()
   end
   t[#t + 1] = "G|" .. grenades .. "|" .. MAXGREN
   t[#t + 1] = "M|" .. medkits .. "|" .. MAXMED
+  local curKey = nil
+  if slots ~= nil and not unarmed then curKey = slots[cur] end
+  for k = 1, 6 do
+    local on, fits = 0, 0
+    if curKey ~= nil then
+      if attOn(curKey, k) then on = 1 end
+      if attOk(curKey, k) then fits = 1 end
+    end
+    t[#t + 1] = "T|" .. ATTSHORT[k] .. "|" .. on .. "|" .. stashTotal(k) .. "|" .. fits .. "|" .. ATTHEX[k]
+  end
   used = used + grenades * 4 + medkits * 6
   t[#t + 1] = "C|" .. used .. "|200"
   return table.concat(t, "\n")
@@ -946,6 +1042,12 @@ function bagTapped(k)
     local order = { "r556", "r9", "g12", "r762" }
     local key = order[tonumber(string.sub(k, 3))]
     if key ~= nil then dropAmmo(key) end
+  elseif string.sub(k, 1, 1) == "t" and #k == 2 then
+    local ak = tonumber(string.sub(k, 2))
+    if ak ~= nil and ak >= 1 and ak <= 6 then toggleAtt(ak) end
+  elseif string.sub(k, 1, 1) == "x" and #k == 2 then
+    local ak = tonumber(string.sub(k, 2))
+    if ak ~= nil and ak >= 1 and ak <= 6 then dropAtt(ak) end
   elseif string.sub(k, 1, 1) == "d" and #k == 2 then
     dropWeapon(tonumber(string.sub(k, 2)))
   elseif string.sub(k, 1, 1) == "w" then
@@ -2530,8 +2632,9 @@ nadeCharge = 0
 nadeCharging = false
 nadeStep = 0
 
--- the dotted curve that shows where the grenade will fly and land while you hold the button
+-- the line curve that shows where the grenade will fly and land while you hold the button
 nadePath = nil
+nadeMark = nil
 nadeShown = false
 
 function hideNadePath()
@@ -2540,17 +2643,19 @@ function hideNadePath()
   for i = 1, #nadePath do
     nadePath[i].y = -50
   end
+  if nadeMark ~= nil then nadeMark.y = -50 end
 end
 
+-- the curve is a line made of short thin pieces, one after the other, plus a bigger dot where the grenade lands
 function showNadePath(power)
   if nadePath == nil then
     nadePath = {}
-    for i = 1, 22 do
-      local ok, o = pcall(spawn, "sphere", 0, -50, 0)
+    for i = 1, 44 do
+      local ok, o = pcall(spawn, "cube", 0, -50, 0)
       if not ok then break end
-      o.sx = 0.13
-      o.sy = 0.13
-      o.sz = 0.13
+      o.sx = 0.05
+      o.sy = 0.05
+      o.sz = 0.3
       o.r = 1
       o.g = 1
       o.b = 0.7
@@ -2559,6 +2664,16 @@ function showNadePath(power)
       o.collider = 0
       nadePath[i] = o
     end
+    local ok2, m = pcall(spawn, "sphere", 0, -50, 0)
+    if ok2 then
+      m.sx = 0.4
+      m.sy = 0.4
+      m.sz = 0.4
+      m.emit = 1
+      m.shadow = false
+      m.collider = 0
+      nadeMark = m
+    end
   end
   if #nadePath == 0 then return end
   nadeShown = true
@@ -2566,14 +2681,16 @@ function showNadePath(power)
   local sp = 8 + 18 * power
   local x, y, z = self.x + fx0 * 0.9, self.y + 0.7, self.z + fz0 * 0.9
   local vx, vy, vz = fx0 * sp, fy0 * sp + 5, fz0 * sp
-  local n = 0
   local dtS = 0.07
-  for step = 1, 44 do
+  local n = 0
+  local landed = false
+  for step = 1, #nadePath do
     vy = vy - 15 * dtS
     local nx, ny, nz = x + vx * dtS, y + vy * dtS, z + vz * dtS
     local hit = false
     if pointInWall(nx, ny, nz) then
       hit = true
+      nx, ny, nz = x, y, z
     else
       local gh = groundHeight(nx, nz)
       if ny < gh + 0.13 then
@@ -2581,34 +2698,41 @@ function showNadePath(power)
         hit = true
       end
     end
-    x, y, z = nx, ny, nz
-    if (step % 2 == 0 or hit) and n < #nadePath then
+    local dx, dy, dz = nx - x, ny - y, nz - z
+    local len = math.sqrt(dx * dx + dy * dy + dz * dz)
+    if len > 0.01 then
       n = n + 1
-      local d = nadePath[n]
-      d.x, d.y, d.z = x, y, z
-      if hit then
-        -- the landing spot: a bigger dot in the colour of the grenade
-        d.sx = 0.4
-        d.sy = 0.4
-        d.sz = 0.4
-        if nadeType == 2 then
-          d.r = 0.8; d.g = 0.8; d.b = 0.85
-        elseif nadeType == 3 then
-          d.r = 1; d.g = 0.45; d.b = 0.1
-        else
-          d.r = 1; d.g = 0.2; d.b = 0.15
-        end
-      else
-        d.sx = 0.13
-        d.sy = 0.13
-        d.sz = 0.13
-        d.r = 1; d.g = 1; d.b = 0.7
-      end
+      local o = nadePath[n]
+      o.x = (x + nx) / 2
+      o.y = (y + ny) / 2
+      o.z = (z + nz) / 2
+      o.sz = len
+      o.ry = math.deg(math.atan2(dx, dz))
+      o.rx = -math.deg(math.asin(math.max(-1, math.min(1, dy / len))))
     end
-    if hit then break end
+    x, y, z = nx, ny, nz
+    if hit then
+      landed = true
+      break
+    end
   end
   for i = n + 1, #nadePath do
     nadePath[i].y = -50
+  end
+  if nadeMark ~= nil then
+    if landed then
+      -- the landing spot, in the colour of the grenade
+      nadeMark.x, nadeMark.y, nadeMark.z = x, y, z
+      if nadeType == 2 then
+        nadeMark.r = 0.8; nadeMark.g = 0.8; nadeMark.b = 0.85
+      elseif nadeType == 3 then
+        nadeMark.r = 1; nadeMark.g = 0.45; nadeMark.b = 0.1
+      else
+        nadeMark.r = 1; nadeMark.g = 0.2; nadeMark.b = 0.15
+      end
+    else
+      nadeMark.y = -50
+    end
   end
 end
 
@@ -3637,6 +3761,12 @@ function update(dt)
   end
   -- cliffs: a slope steeper than about 55 degrees cannot be walked up (no popping up a cliff face)
   local mvx, mvz = mx * sp * dt, mz * sp * dt
+  -- a slow frame must never carry you through a wall: one step is never longer than 0.3 m
+  local stepLen = math.sqrt(mvx * mvx + mvz * mvz)
+  if stepLen > 0.3 then
+    mvx = mvx * 0.3 / stepLen
+    mvz = mvz * 0.3 / stepLen
+  end
   local feet0 = self.y - 0.9
   if (mvx ~= 0 or mvz ~= 0) and feet0 < ground + 0.6 then
     local lim = 1.4 * math.sqrt(mvx * mvx + mvz * mvz)
@@ -3735,7 +3865,9 @@ function update(dt)
         chuteT = chuteT + dt
         if chuteT > 1.2 and self.vy < -7 then self.vy = -7 end   -- the parachute: a slow, safe fall
       end
-      self.y = self.y + self.vy * dt
+      local fall = self.vy * dt
+      if fall < -0.6 then fall = -0.6 elseif fall > 0.6 then fall = 0.6 end   -- no falling through a floor on a slow frame
+      self.y = self.y + fall
     end
   end
   if self.y < -8 then
