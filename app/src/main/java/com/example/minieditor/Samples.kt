@@ -114,6 +114,11 @@ WEAPONS = {
   pistol  = { name = "P1911",  mag = 12, dmg = 26, rate = 0.2,   spread = 0.012,  auto = false, pellets = 1, speed = 380, life = 0.8, ammo = "r9",   reload = 1.4, recoil = 0.6,  pitch = 1.45, vol = 0.6,  assist = true,  len = 0.5,  thick = 0.8 },
   shotgun = { name = "S12K",   mag = 5,  dmg = 12, rate = 0.85,  spread = 0.07,   auto = false, pellets = 9, speed = 220, life = 0.3, ammo = "g12",  reload = 2.7, recoil = 1.6,  pitch = 0.6,  vol = 1.0,  assist = false, len = 0.95, thick = 1.3 },
   sniper  = { name = "Kar98k", mag = 5,  dmg = 95, rate = 1.5,   spread = 0.0015, auto = false, pellets = 1, speed = 650, life = 1.2, ammo = "r762", reload = 3.2, recoil = 1.8,  pitch = 0.5,  vol = 1.0,  assist = false, len = 1.35, thick = 0.9 },
+  akm     = { name = "AKM",    mag = 30, dmg = 28, rate = 0.11,  spread = 0.012,  auto = true,  pellets = 1, speed = 400, life = 1.0, ammo = "r762", reload = 2.6, recoil = 0.65, pitch = 0.85, vol = 0.9,  assist = true,  len = 1.0,  thick = 1.05 },
+  sks     = { name = "SKS",    mag = 10, dmg = 52, rate = 0.2,   spread = 0.004,  auto = false, pellets = 1, speed = 600, life = 1.2, ammo = "r762", reload = 2.8, recoil = 1.1,  pitch = 0.7,  vol = 0.95, assist = false, len = 1.15, thick = 0.9 },
+  uzi     = { name = "Micro Uzi", mag = 25, dmg = 13, rate = 0.055, spread = 0.022, auto = true,  pellets = 1, speed = 330, life = 0.8, ammo = "r9",   reload = 1.7, recoil = 0.28, pitch = 1.35, vol = 0.6,  assist = true,  len = 0.65, thick = 0.85 },
+  lmg     = { name = "M249",   mag = 100, dmg = 24, rate = 0.075, spread = 0.016, auto = true,  pellets = 1, speed = 420, life = 1.0, ammo = "r556", reload = 5.5, recoil = 0.5,  pitch = 0.9,  vol = 0.95, assist = true,  len = 1.15, thick = 1.25 },
+  s686    = { name = "S686",   mag = 2,  dmg = 16, rate = 0.3,   spread = 0.065,  auto = false, pellets = 9, speed = 220, life = 0.3, ammo = "g12",  reload = 2.4, recoil = 1.8,  pitch = 0.55, vol = 1.0,  assist = false, len = 0.9,  thick = 1.2 },
   rocket  = { name = "RPG-7",  mag = 1,  dmg = 0,  rate = 1.0,   spread = 0.004,  auto = false, pellets = 1, speed = 40, life = 6.0, ammo = "rkt",  reload = 3.0, recoil = 2.2,  pitch = 0.45, vol = 1.0,  assist = false, len = 1.15, thick = 1.7, rocket = true }
 }
 -- shooting distance: full damage up to "near" metres, then less and less until "far" metres, where the bullet is gone
@@ -124,6 +129,11 @@ WEAPONS.pistol.near, WEAPONS.pistol.far, WEAPONS.pistol.minD = 20, 100, 0.4
 WEAPONS.shotgun.near, WEAPONS.shotgun.far, WEAPONS.shotgun.minD = 8, 50, 0.15
 WEAPONS.sniper.near, WEAPONS.sniper.far, WEAPONS.sniper.minD = 200, 750, 0.85
 WEAPONS.rocket.near, WEAPONS.rocket.far, WEAPONS.rocket.minD = 200, 500, 1
+WEAPONS.akm.near, WEAPONS.akm.far, WEAPONS.akm.minD = 55, 320, 0.55
+WEAPONS.sks.near, WEAPONS.sks.far, WEAPONS.sks.minD = 120, 500, 0.7
+WEAPONS.uzi.near, WEAPONS.uzi.far, WEAPONS.uzi.minD = 20, 100, 0.4
+WEAPONS.lmg.near, WEAPONS.lmg.far, WEAPONS.lmg.minD = 55, 330, 0.55
+WEAPONS.s686.near, WEAPONS.s686.far, WEAPONS.s686.minD = 8, 50, 0.15
 
 -- after you stop shooting, the view settles back down by the amount the gun kicked it up
 -- (what you already pulled down by hand counts as settled)
@@ -152,6 +162,11 @@ WEAPONS.shotgun.ads = { 42 }
 WEAPONS.sniper.ads = { 12.5, 6.3 }
 WEAPONS.sniper.scope = true
 WEAPONS.rocket.ads = { 40 }
+WEAPONS.akm.ads = { 38 }
+WEAPONS.sks.ads = { 22 }
+WEAPONS.uzi.ads = { 44 }
+WEAPONS.lmg.ads = { 40 }
+WEAPONS.s686.ads = { 42 }
 aimLevel = 0
 AMMONAMES = { r556 = "5.56", r9 = "9mm", g12 = "12 gauge", r762 = "7.62", rkt = "rocket" }
 AMMOCAP = { r556 = 240, r9 = 150, g12 = 40, r762 = 40, rkt = 12 }
@@ -216,7 +231,20 @@ function start()
   W = WEAPONS[slots[cur]]
   mags = { rifle = 30, rocket = WEAPONS.rocket.mag, pistol = 12 }
   ammoBag = { r556 = 90, r9 = 36, g12 = 0, r762 = 25, rkt = 10 }
+  -- you start with four attachments on the rifle: the 2x scope, the suppressor, the extended magazine and the vertical grip
+  att = {}
+  attStash = { 0, 0, 0, 0, 0, 0 }
+  giveAttachment(2, true)
+  giveAttachment(4, true)
+  giveAttachment(5, true)
+  giveAttachment(6, true)
+  mags.rifle = WEAPONS.rifle.mag
   grenades = 2
+  smokes = 2
+  fires = 2
+  nadeType = 1
+  smokeList = {}
+  fireList = {}
   medkits = 1
   bagOpenState = false
   bagT = 0
@@ -525,6 +553,7 @@ function addWeapon(key, magOverride)
   else
     -- the bag is full: the weapon in your hands is swapped for the new one
     local old = slots[cur]
+    clearAtt(old)
     ammoBag[WEAPONS[old].ammo] = math.min(AMMOCAP[WEAPONS[old].ammo], (ammoBag[WEAPONS[old].ammo] or 0) + (mags[old] or 0))
     mags[old] = nil
     slots[cur] = key
@@ -534,6 +563,135 @@ function addWeapon(key, magOverride)
     log("Swapped the " .. WEAPONS[old].name .. " for the " .. w.name)
   end
   if magOverride == nil then addAmmo(w.ammo, w.mag) end
+  tryStash(false)
+end
+
+-- ===== gun attachments: red dot, 2x and 4x scopes, a suppressor, an extended magazine, a vertical grip =====
+-- they are fitted by themselves to the gun in your hands (or to another gun that fits) when you pick them up
+ATTNAMES = { "Red dot sight", "2x scope", "4x scope", "Suppressor", "Extended magazine", "Vertical grip" }
+EXTMAG = { rifle = 10, akm = 10, smg = 10, uzi = 10, pistol = 6, shotgun = 3, sks = 4, sniper = 2 }
+SCOPEADS = { 36, 24, 13 }
+BASEW = {}
+for key, w in pairs(WEAPONS) do
+  BASEW[key] = { mag = w.mag, spread = w.spread, recoil = w.recoil, vol = w.vol, ads = w.ads }
+end
+att = {}
+attStash = { 0, 0, 0, 0, 0, 0 }
+ATTB = nil
+
+-- which attachment fits which gun
+function attOk(key, k)
+  if key == "rocket" then return false end
+  if k <= 3 then return key == "rifle" or key == "akm" or key == "smg" or key == "uzi" or key == "sks" or key == "lmg" end
+  if k == 4 then return key ~= "shotgun" and key ~= "s686" and key ~= "lmg" end
+  if k == 5 then return EXTMAG[key] ~= nil end
+  if k == 6 then return key == "rifle" or key == "akm" or key == "smg" or key == "uzi" or key == "lmg" end
+  return false
+end
+
+function canTake(key, k)
+  if not attOk(key, k) then return false end
+  local a = att[key]
+  if k <= 3 then return a == nil or a.scope < k end
+  if k == 4 then return a == nil or not a.supp end
+  if k == 5 then return a == nil or not a.ext end
+  if k == 6 then return a == nil or not a.grip end
+  return false
+end
+
+-- the gun values with its attachments
+function applyAtt(key)
+  local w = WEAPONS[key]
+  local b = BASEW[key]
+  if w == nil or b == nil then return end
+  local a = att[key]
+  w.mag = b.mag
+  w.spread = b.spread
+  w.recoil = b.recoil
+  w.vol = b.vol
+  w.ads = b.ads
+  if a ~= nil then
+    if a.ext then w.mag = b.mag + (EXTMAG[key] or 0) end
+    if a.grip then
+      w.spread = b.spread * 0.85
+      w.recoil = b.recoil * 0.8
+    end
+    if a.supp then w.vol = b.vol * 0.35 end
+    if a.scope > 0 then w.ads = { SCOPEADS[a.scope] } end
+  end
+  if slots ~= nil and slots[cur] == key then
+    if aimLevel > 0 then applyAim() end
+    if gunBase ~= nil then applyGunLook() end
+  end
+end
+
+function attachTo(key, k, quiet)
+  local a = att[key]
+  if a == nil then
+    a = { scope = 0, supp = false, ext = false, grip = false }
+    att[key] = a
+  end
+  if k <= 3 then
+    if a.scope > 0 then attStash[a.scope] = attStash[a.scope] + 1 end
+    a.scope = k
+  elseif k == 4 then
+    a.supp = true
+  elseif k == 5 then
+    a.ext = true
+  else
+    a.grip = true
+  end
+  applyAtt(key)
+  if not quiet then log(ATTNAMES[k] .. " fitted to the " .. WEAPONS[key].name) end
+end
+
+-- fits the attachments in the stash to the guns in the bag (the gun in your hands first)
+function tryStash(quiet)
+  if slots == nil or #slots == 0 then return end
+  for k = 6, 1, -1 do
+    local guard = 0
+    while attStash[k] > 0 and guard < 8 do
+      guard = guard + 1
+      local target = nil
+      for i = 1, #slots do
+        local idx = ((cur - 1 + i - 1) % #slots) + 1
+        if canTake(slots[idx], k) then
+          target = slots[idx]
+          break
+        end
+      end
+      if target == nil then break end
+      attStash[k] = attStash[k] - 1
+      attachTo(target, k, quiet)
+    end
+  end
+end
+
+function giveAttachment(k, quiet)
+  attStash[k] = attStash[k] + 1
+  local before = attStash[k]
+  tryStash(quiet)
+  if attStash[k] >= before and not quiet then
+    log("Picked up the " .. ATTNAMES[k] .. " - no gun can use it now, it goes on the next gun that fits")
+  end
+end
+
+-- a gun leaves the bag: its attachments go back to the stash (and the extra bullets of a long magazine to the bag)
+function clearAtt(key)
+  local a = att[key]
+  if a == nil then return end
+  if a.scope > 0 then attStash[a.scope] = attStash[a.scope] + 1 end
+  if a.supp then attStash[4] = attStash[4] + 1 end
+  if a.ext then attStash[5] = attStash[5] + 1 end
+  if a.grip then attStash[6] = attStash[6] + 1 end
+  att[key] = nil
+  applyAtt(key)
+  local w = WEAPONS[key]
+  if mags ~= nil and mags[key] ~= nil and mags[key] > w.mag then
+    local extra = mags[key] - w.mag
+    mags[key] = w.mag
+    ammoBag[w.ammo] = math.min(AMMOCAP[w.ammo], (ammoBag[w.ammo] or 0) + extra)
+  end
 end
 
 -- ===== dropping a weapon =====
@@ -639,6 +797,7 @@ function dropWeapon(n)
   if #slots <= 1 then log("You must keep one weapon") return end
   storeAmmo()
   local key = slots[n]
+  clearAtt(key)
   local m = mags[key] or 0
   table.remove(slots, n)
   mags[key] = nil
@@ -654,6 +813,7 @@ function dropWeapon(n)
   applyGunLook()
   fireT = 0.3
   spawnDrop(key, m)
+  tryStash(true)
   playSound("pickup", 0.6, 0.7)
   log("Dropped the " .. WEAPONS[key].name .. " (" .. m .. " rounds in it). Walk over it to pick it up again")
 end
@@ -685,6 +845,23 @@ function collectLoot()
   if (self.addG12 or 0) > 0 then addAmmo("g12", self.addG12); self.addG12 = 0 end
   if (self.addR762 or 0) > 0 then addAmmo("r762", self.addR762); self.addR762 = 0 end
   if (self.addRkt or 0) > 0 then addAmmo("rkt", self.addRkt); self.addRkt = 0 end
+  if (self.addSmoke or 0) > 0 then
+    smokes = math.min(MAXGREN, smokes + self.addSmoke)
+    self.addSmoke = 0
+    log("Smoke grenades: " .. smokes)
+  end
+  if (self.addFire or 0) > 0 then
+    fires = math.min(MAXGREN, fires + self.addFire)
+    self.addFire = 0
+    log("Fire grenades: " .. fires)
+  end
+  for k = 1, 6 do
+    local f = "addAtt" .. k
+    if (self[f] or 0) > 0 then
+      self[f] = 0
+      giveAttachment(k, false)
+    end
+  end
   if (self.addGren or 0) > 0 then
     grenades = math.min(MAXGREN, grenades + self.addGren)
     self.addGren = 0
@@ -799,7 +976,8 @@ function handleItems(dt)
   end
   updateSwap(dt)
   if input.buttonsPressed["Aim"] and not unarmed then toggleAim() end
-  if input.buttonsPressed["Grenade"] then throwGrenade() end
+  nadeInput(dt)
+  if input.buttonsPressed["Nade"] then cycleNade() end
   if input.buttonsPressed["Heal"] then useMedkit() end
   if input.buttonsPressed["Bag"] then setBag(not bagOpenState) end
   local tap = input.bagTap
@@ -825,9 +1003,14 @@ GUNSHOW = {
   pistol  = { s3 = 1 },
   shotgun = { g2 = 1, g3 = 1, g4 = 1, g6 = 1 },
   sniper  = { g2 = 1, g3 = 1, g4 = 1, g5 = 1, g6 = 1, g7 = 1 },
-  rocket  = { g2 = 1, g3 = 1, g6 = 1 }
+  rocket  = { g2 = 1, g3 = 1, g6 = 1 },
+  akm     = { g2 = 1, g3 = 1, g4 = 1, g5 = 1, g6 = 1 },
+  sks     = { g2 = 1, g3 = 1, g4 = 1, g6 = 1 },
+  uzi     = { s2 = 1, s3 = 1, s4 = 1 },
+  lmg     = { g2 = 1, g3 = 1, g4 = 1, g5 = 1, g6 = 1 },
+  s686    = { g2 = 1, g3 = 1, g4 = 1, g6 = 1 }
 }
-SHORTLEN = { smg = 0.34, pistol = 0.22 }
+SHORTLEN = { smg = 0.34, pistol = 0.22, uzi = 0.3 }
 gunOn = false
 bodyShown = true
 
@@ -836,7 +1019,11 @@ BACKLOOK = {
   rifle   = { len = 0.95, th = 0.07, r1 = 0.17, g1 = 0.17, b1 = 0.19, r2 = 0.06, g2 = 0.06, b2 = 0.07, rl = 0.30 },
   sniper  = { len = 1.25, th = 0.07, r1 = 0.24, g1 = 0.20, b1 = 0.12, r2 = 0.12, g2 = 0.12, b2 = 0.13, rl = 0.34 },
   shotgun = { len = 0.85, th = 0.09, r1 = 0.28, g1 = 0.20, b1 = 0.12, r2 = 0.10, g2 = 0.10, b2 = 0.11, rl = 0.24 },
-  rocket  = { len = 1.1, th = 0.15, r1 = 0.22, g1 = 0.28, b1 = 0.18, r2 = 0.10, g2 = 0.12, b2 = 0.09, rl = 0.40 }
+  rocket  = { len = 1.1, th = 0.15, r1 = 0.22, g1 = 0.28, b1 = 0.18, r2 = 0.10, g2 = 0.12, b2 = 0.09, rl = 0.40 },
+  akm     = { len = 0.95, th = 0.075, r1 = 0.30, g1 = 0.20, b1 = 0.12, r2 = 0.10, g2 = 0.10, b2 = 0.10, rl = 0.30 },
+  sks     = { len = 1.1, th = 0.07, r1 = 0.30, g1 = 0.20, b1 = 0.12, r2 = 0.12, g2 = 0.12, b2 = 0.12, rl = 0.32 },
+  lmg     = { len = 1.05, th = 0.1, r1 = 0.16, g1 = 0.17, b1 = 0.15, r2 = 0.07, g2 = 0.07, b2 = 0.07, rl = 0.34 },
+  s686    = { len = 0.85, th = 0.09, r1 = 0.30, g1 = 0.22, b1 = 0.13, r2 = 0.12, g2 = 0.12, b2 = 0.12, rl = 0.24 }
 }
 
 -- shows a long gun from the bag on the back (the first one that is not in the hands), or nothing when there is none
@@ -894,6 +1081,39 @@ function setGunVisible(on)
     local o = P[nm]
     if o ~= nil then
       if on and show[nm] == 1 then o.opacity = 1 else o.opacity = 0 end
+    end
+  end
+  -- the attachments on the gun: a long suppressor, a long magazine, a scope on top
+  if ATTB == nil and P.g3 ~= nil and P.g5 ~= nil and P.g7 ~= nil and P.s3 ~= nil then
+    ATTB = {
+      g3 = { P.g3.sx, P.g3.sy, P.g3.sz },
+      g5 = { P.g5.sx, P.g5.sy, P.g5.sz },
+      g7 = { P.g7.sx, P.g7.sy, P.g7.sz, P.g7.r, P.g7.g, P.g7.b },
+      s3 = { P.s3.sx, P.s3.sy, P.s3.sz }
+    }
+  end
+  if ATTB ~= nil then
+    local ab = ATTB
+    P.g3.sx = ab.g3[1]; P.g3.sy = ab.g3[2]; P.g3.sz = ab.g3[3]
+    P.g5.sx = ab.g5[1]; P.g5.sy = ab.g5[2]; P.g5.sz = ab.g5[3]
+    P.g7.sx = ab.g7[1]; P.g7.sy = ab.g7[2]; P.g7.sz = ab.g7[3]
+    P.g7.r = ab.g7[4]; P.g7.g = ab.g7[5]; P.g7.b = ab.g7[6]
+    P.s3.sx = ab.s3[1]; P.s3.sy = ab.s3[2]; P.s3.sz = ab.s3[3]
+    local a = att[key]
+    if a ~= nil and on then
+      if a.supp then
+        if short then
+          P.s3.sx = 0.05; P.s3.sy = 0.05; P.s3.sz = ab.s3[3] * 1.8
+        else
+          P.g3.sx = 0.055; P.g3.sy = 0.055; P.g3.sz = ab.g3[3] * 1.8
+        end
+      end
+      if a.ext and not short then P.g5.sy = ab.g5[2] * 1.5 end
+      if a.scope > 0 and not short then
+        P.g7.opacity = 1
+        P.g7.sx = 0.05; P.g7.sy = 0.065; P.g7.sz = 0.1 + 0.08 * a.scope
+        P.g7.r = 0.1; P.g7.g = 0.35; P.g7.b = 0.4
+      end
     end
   end
 end
@@ -2281,35 +2501,205 @@ function updateShells(dt)
 end
 
 -- ===== grenades =====
-function throwGrenade()
-  if grenades <= 0 then
-    log("No grenades")
+NADENAMES = { "grenade", "smoke grenade", "fire grenade" }
+nadeType = 1
+smokes = 2
+fires = 2
+smokeList = {}
+fireList = {}
+
+function nadeCount(t)
+  if t == 2 then return smokes end
+  if t == 3 then return fires end
+  return grenades
+end
+
+function addNade(t, d)
+  if t == 2 then smokes = smokes + d elseif t == 3 then fires = fires + d else grenades = grenades + d end
+end
+
+-- the NADE button: frag grenade, smoke grenade, fire grenade
+function cycleNade()
+  nadeType = nadeType % 3 + 1
+  log("Throwing: " .. NADENAMES[nadeType] .. " (" .. nadeCount(nadeType) .. " left)")
+  playSound("reload", 0.3, 1.8)
+end
+
+-- hold GRENADE to charge the throw (the longer you hold, the farther it goes, up to full power in 1.2 seconds), let go to throw it
+nadeCharge = 0
+nadeCharging = false
+nadeStep = 0
+
+-- the dotted curve that shows where the grenade will fly and land while you hold the button
+nadePath = nil
+nadeShown = false
+
+function hideNadePath()
+  if nadePath == nil or not nadeShown then return end
+  nadeShown = false
+  for i = 1, #nadePath do
+    nadePath[i].y = -50
+  end
+end
+
+function showNadePath(power)
+  if nadePath == nil then
+    nadePath = {}
+    for i = 1, 22 do
+      local ok, o = pcall(spawn, "sphere", 0, -50, 0)
+      if not ok then break end
+      o.sx = 0.13
+      o.sy = 0.13
+      o.sz = 0.13
+      o.r = 1
+      o.g = 1
+      o.b = 0.7
+      o.emit = 1
+      o.shadow = false
+      o.collider = 0
+      nadePath[i] = o
+    end
+  end
+  if #nadePath == 0 then return end
+  nadeShown = true
+  local fx0, fy0, fz0 = aimDir(false)
+  local sp = 8 + 18 * power
+  local x, y, z = self.x + fx0 * 0.9, self.y + 0.7, self.z + fz0 * 0.9
+  local vx, vy, vz = fx0 * sp, fy0 * sp + 5, fz0 * sp
+  local n = 0
+  local dtS = 0.07
+  for step = 1, 44 do
+    vy = vy - 15 * dtS
+    local nx, ny, nz = x + vx * dtS, y + vy * dtS, z + vz * dtS
+    local hit = false
+    if pointInWall(nx, ny, nz) then
+      hit = true
+    else
+      local gh = groundHeight(nx, nz)
+      if ny < gh + 0.13 then
+        ny = gh + 0.13
+        hit = true
+      end
+    end
+    x, y, z = nx, ny, nz
+    if (step % 2 == 0 or hit) and n < #nadePath then
+      n = n + 1
+      local d = nadePath[n]
+      d.x, d.y, d.z = x, y, z
+      if hit then
+        -- the landing spot: a bigger dot in the colour of the grenade
+        d.sx = 0.4
+        d.sy = 0.4
+        d.sz = 0.4
+        if nadeType == 2 then
+          d.r = 0.8; d.g = 0.8; d.b = 0.85
+        elseif nadeType == 3 then
+          d.r = 1; d.g = 0.45; d.b = 0.1
+        else
+          d.r = 1; d.g = 0.2; d.b = 0.15
+        end
+      else
+        d.sx = 0.13
+        d.sy = 0.13
+        d.sz = 0.13
+        d.r = 1; d.g = 1; d.b = 0.7
+      end
+    end
+    if hit then break end
+  end
+  for i = n + 1, #nadePath do
+    nadePath[i].y = -50
+  end
+end
+
+function nadeInput(dt)
+  if self.dead or self.car ~= nil or swimming then
+    nadeCharging = false
+    hideNadePath()
+    return
+  end
+  if input.buttonsPressed["Grenade"] and not nadeCharging then
+    if nadeCount(nadeType) <= 0 then
+      log("No " .. NADENAMES[nadeType] .. "s - press NADE to change")
+      return
+    end
+    nadeCharging = true
+    nadeCharge = 0.3
+    nadeStep = 0
+    playSound("pin", 0.8)
+    log("Hold to throw farther, let go to throw")
+  end
+  if nadeCharging then
+    aimT = 0.5
+    if input.buttons["Grenade"] then
+      nadeCharge = math.min(1, nadeCharge + dt / 1.2)
+      local step = math.floor(nadeCharge * 4 + 0.001)
+      if step ~= nadeStep then
+        nadeStep = step
+        local bar = ""
+        for i = 1, 4 do
+          if i <= step then bar = bar .. "#" else bar = bar .. "-" end
+        end
+        log("Throw power [" .. bar .. "]")
+      end
+      showNadePath(nadeCharge)
+    else
+      nadeCharging = false
+      hideNadePath()
+      throwGrenade(nadeCharge)
+    end
+  end
+end
+
+function throwGrenade(power)
+  power = power or 0.5
+  local nt = nadeType
+  if nadeCount(nt) <= 0 then
+    log("No " .. NADENAMES[nt] .. "s - press NADE to change")
     return
   end
   if swimming then return end
-  grenades = grenades - 1
+  addNade(nt, -1)
   playSound("pin", 0.8)
   aimT = 0.5
   local fx0, fy0, fz0 = aimDir(false)
   local ok, g = pcall(spawn, "sphere", self.x + fx0 * 0.9, self.y + 0.7, self.z + fz0 * 0.9)
   if not ok then
-    grenades = grenades + 1
+    addNade(nt, 1)
     log("Too many objects - cannot throw")
     return
   end
   g.sx = 0.24
   g.sy = 0.24
   g.sz = 0.24
-  g.r = 0.22
-  g.g = 0.32
-  g.b = 0.14
+  if nt == 2 then
+    g.r = 0.72
+    g.g = 0.72
+    g.b = 0.75
+  elseif nt == 3 then
+    g.r = 0.9
+    g.g = 0.35
+    g.b = 0.1
+  else
+    g.r = 0.22
+    g.g = 0.32
+    g.b = 0.14
+  end
   g.shadow = false
-  g.vx = fx0 * 17
-  g.vy = fy0 * 17 + 5
-  g.vz = fz0 * 17
-  g.fuse = 3
+  local sp = 8 + 18 * power          -- the throw speed: 8 m/s (short) to 26 m/s (far)
+  g.vx = fx0 * sp
+  g.vy = fy0 * sp + 5
+  g.vz = fz0 * sp
+  g.nk = nt
+  if nt == 2 then g.fuse = 2 elseif nt == 3 then g.fuse = 5 else g.fuse = 3 end
   grenList[#grenList + 1] = g
-  log("Grenade thrown (" .. grenades .. " left) - it explodes in 3 seconds")
+  if nt == 2 then
+    log("Smoke grenade thrown (" .. smokes .. " left)")
+  elseif nt == 3 then
+    log("Fire grenade thrown (" .. fires .. " left) - it bursts where it lands")
+  else
+    log("Grenade thrown (" .. grenades .. " left) - it explodes in 3 seconds")
+  end
 end
 
 function updateGrenades(dt)
@@ -2323,6 +2713,7 @@ function updateGrenades(dt)
       if pointInWall(nx, g.y, g.z) then g.vx = -g.vx * 0.4; nx = g.x end
       if pointInWall(g.x, g.y, nz) then g.vz = -g.vz * 0.4; nz = g.z end
       if pointInWall(g.x, ny, g.z) then g.vy = -g.vy * 0.3; ny = g.y end
+      if g.nk == 3 then g.fuse = 0 end       -- a fire grenade bursts when it hits something
     end
     local gh = groundHeight(nx, nz)
     if ny < gh + 0.13 then
@@ -2330,13 +2721,101 @@ function updateGrenades(dt)
       if g.vy < 0 then g.vy = -g.vy * 0.35 end
       g.vx = g.vx * 0.7
       g.vz = g.vz * 0.7
+      if g.nk == 3 then g.fuse = 0 end
     end
     g.x, g.y, g.z = nx, ny, nz
     if g.fuse <= 0 then
-      explode(g.x, g.y, g.z)
+      if g.nk == 2 then
+        smokeBurst(g.x, g.y, g.z)
+      elseif g.nk == 3 then
+        fireBurst(g.x, g.y, g.z)
+      else
+        explode(g.x, g.y, g.z)
+      end
       destroy(g)
       table.remove(grenList, i)
     end
+  end
+end
+
+-- a smoke grenade: a thick grey cloud (about 5 m wide) that hides what is behind it for about 25 seconds
+function smokeBurst(x, y, z)
+  smokeList[#smokeList + 1] = { x = x, y = y + 0.3, z = z, t = 25, e = 0 }
+  playSound("hit", 0.7, 0.5)
+  for k = 1, 10 do
+    puff(x + (math.random() - 0.5) * 3, y + 0.3 + math.random() * 1.5, z + (math.random() - 0.5) * 3, 0.82, 0.83, 0.86, 3.5, 1.4, 6, 0.9, 0.3, 1.2)
+  end
+end
+
+function updateSmoke(dt)
+  for i = #smokeList, 1, -1 do
+    local c = smokeList[i]
+    c.t = c.t - dt
+    c.e = c.e - dt
+    if c.e <= 0 and c.t > 4 then
+      c.e = 0.35
+      for k = 1, 3 do
+        puff(c.x + (math.random() - 0.5) * 5, c.y + math.random() * 2.2, c.z + (math.random() - 0.5) * 5, 0.82, 0.83, 0.86, 4.2, 1.1, 7, 0.9, 0.15, 0.3)
+      end
+    end
+    if c.t <= 0 then table.remove(smokeList, i) end
+  end
+end
+
+-- a fire grenade: a pool of flames (about 3 m radius) for 8 seconds; it burns whoever stands in it
+function fireBurst(x, y, z)
+  fireList[#fireList + 1] = { x = x, y = y, z = z, t = 8, e = 0, d = 0.3 }
+  playSound("boom", 0.6, 1.4)
+  for k = 1, 10 do
+    local fl = puff(x + (math.random() - 0.5) * 3, y + 0.3, z + (math.random() - 0.5) * 3, 1, 0.5, 0.1, 1.1, 1.0, 0.7, 0.8, 2.2, 0.8)
+    if fl ~= nil then fl.emit = 1 end
+  end
+end
+
+function updateFires(dt)
+  for i = #fireList, 1, -1 do
+    local f = fireList[i]
+    f.t = f.t - dt
+    f.e = f.e - dt
+    f.d = f.d - dt
+    if f.e <= 0 then
+      f.e = 0.1
+      for k = 1, 3 do
+        local px = f.x + (math.random() - 0.5) * 6.4
+        local pz = f.z + (math.random() - 0.5) * 6.4
+        local fl = puff(px, groundHeight(px, pz) + 0.3, pz, 1, 0.42 + math.random() * 0.3, 0.08, 0.9, 0.8, 0.6, 0.7, 1.8, 0.3)
+        if fl ~= nil then fl.emit = 0.9 end
+      end
+      puff(f.x + (math.random() - 0.5) * 3, f.y + 1.2, f.z + (math.random() - 0.5) * 3, 0.1, 0.1, 0.1, 1.2, 2, 1.8, 0.4, 2.2, 0.6)
+    end
+    if f.d <= 0 then
+      f.d = 0.5
+      -- every half second the fire hurts what stands in it (about 18 per second)
+      for k = 1, NBOTS do
+        local e = bots[k]
+        if e ~= nil and not e.dead and e.hp > 0 then
+          local dx, dz = e.x - f.x, e.z - f.z
+          if dx * dx + dz * dz < 11 and math.abs(e.y - f.y) < 3 then
+            e.hp = e.hp - 9
+            camera.hit = (e.hp <= 0) and 2 or 1
+            if e.hp <= 0 then log("Enemy burned!  " .. countAlive() .. " left") end
+          end
+        end
+      end
+      local dx, dz = self.x - f.x, self.z - f.z
+      if dx * dx + dz * dz < 11 and math.abs(self.y - f.y) < 3 and not self.dead and self.car == nil then
+        self.hp = self.hp - 9
+        log("You are burning!  HP " .. math.max(0, math.floor(self.hp)))
+      end
+      for k = 1, #cars do
+        local c = cars[k]
+        if c ~= nil and not c.wrecked then
+          local cx, cz = c.x - f.x, c.z - f.z
+          if cx * cx + cz * cz < 14 then hurtVehicle(c, 25) end
+        end
+      end
+    end
+    if f.t <= 0 then table.remove(fireList, i) end
   end
 end
 
@@ -3068,6 +3547,8 @@ function update(dt)
   updateGrenades(dt)
   updateShells(dt)
   updateWrecks(dt)
+  updateSmoke(dt)
+  updateFires(dt)
   if self.dead then
     if bagOpenState then setBag(false) end
     deadT = deadT + dt
@@ -3386,7 +3867,7 @@ function update(dt)
   statT = statT - dt
   if statT <= 0 and not over then
     statT = 8
-    log("HP " .. math.floor(self.hp) .. "   " .. W.name .. " " .. mag .. "/" .. reserve .. "   Grenades " .. grenades .. "   Medkits " .. medkits .. "   Enemies " .. countAlive() .. "   Zone " .. math.floor(zone.radius or 0))
+    log("HP " .. math.floor(self.hp) .. "   " .. W.name .. " " .. mag .. "/" .. reserve .. "   Grenades " .. grenades .. " Smoke " .. smokes .. " Fire " .. fires .. "   Medkits " .. medkits .. "   Enemies " .. countAlive() .. "   Zone " .. math.floor(zone.radius or 0))
   end
 end
 """
@@ -3400,19 +3881,30 @@ function start()
   self.dead = false
   self.vy = 0
   -- what this soldier carries: it is dropped in a loot crate when he dies
-  loot = { med = 0, gren = 0, a556 = 0, a9 = 0, g12 = 0, a762 = 0, aRkt = 0, weapon = "rifle", name = "M416" }
+  loot = { med = 0, gren = 0, a556 = 0, a9 = 0, g12 = 0, a762 = 0, aRkt = 0, att = 0, weapon = "rifle", name = "M416" }
   local wr = math.random()
-  if wr < 0.4 then
+  if wr < 0.28 then
     loot.weapon = "rifle"; loot.name = "M416"; loot.a556 = 30 + math.random(0, 30)
-  elseif wr < 0.6 then
+  elseif wr < 0.38 then
+    loot.weapon = "akm"; loot.name = "AKM"; loot.a762 = 30 + math.random(0, 20)
+  elseif wr < 0.50 then
     loot.weapon = "smg"; loot.name = "UMP45"; loot.a9 = 25 + math.random(0, 25)
-  elseif wr < 0.75 then
+  elseif wr < 0.56 then
+    loot.weapon = "uzi"; loot.name = "Micro Uzi"; loot.a9 = 25 + math.random(0, 25)
+  elseif wr < 0.66 then
     loot.weapon = "shotgun"; loot.name = "S12K"; loot.g12 = 5 + math.random(0, 5)
-  elseif wr < 0.9 then
+  elseif wr < 0.70 then
+    loot.weapon = "s686"; loot.name = "S686"; loot.g12 = 4 + math.random(0, 4)
+  elseif wr < 0.80 then
     loot.weapon = "pistol"; loot.name = "P1911"; loot.a9 = 12 + math.random(0, 12)
-  else
+  elseif wr < 0.86 then
+    loot.weapon = "sks"; loot.name = "SKS"; loot.a762 = 10 + math.random(0, 10)
+  elseif wr < 0.92 then
     loot.weapon = "sniper"; loot.name = "Kar98k"; loot.a762 = 5 + math.random(0, 5)
+  else
+    loot.weapon = "lmg"; loot.name = "M249"; loot.a556 = 60 + math.random(0, 40)
   end
+  if math.random() < 0.25 then loot.att = 1 + math.random(0, 5) end
   if math.random() < 0.06 then
     loot.weapon = "rocket"; loot.name = "RPG-7"; loot.aRkt = 1 + math.random(0, 1)
   end
@@ -3569,6 +4061,7 @@ function lootCrate()
   if loot.g12 > 0 then player.addG12 = (player.addG12 or 0) + loot.g12 end
   if loot.a762 > 0 then player.addR762 = (player.addR762 or 0) + loot.a762 end
   if (loot.aRkt or 0) > 0 then player.addRkt = (player.addRkt or 0) + loot.aRkt end
+  if (loot.att or 0) > 0 then player["addAtt" .. loot.att] = (player["addAtt" .. loot.att] or 0) + 1 end
   if loot.gren > 0 then player.addGren = (player.addGren or 0) + loot.gren end
   if loot.med > 0 then player.addMed = (player.addMed or 0) + loot.med end
   playSound("pickup", 0.9, 0.8)
@@ -6934,11 +7427,13 @@ end
             o.collider = 2; o.emit = 0.35f; o.shadow = false
         }
         // weapons lie around as long flat shapes in the colour of the gun
-        val weaponKeys = arrayOf("rifle", "rifle", "rifle", "rifle", "smg", "smg", "smg", "shotgun", "shotgun", "pistol", "pistol", "sniper", "rocket")
-        val weaponLen = mapOf("rifle" to 1.0f, "smg" to 0.7f, "pistol" to 0.4f, "shotgun" to 0.95f, "sniper" to 1.3f, "rocket" to 1.2f)
+        val weaponKeys = arrayOf("rifle", "rifle", "rifle", "rifle", "akm", "akm", "smg", "smg", "smg", "uzi", "shotgun", "shotgun", "s686", "pistol", "pistol", "sks", "sniper", "lmg", "rocket")
+        val weaponLen = mapOf("rifle" to 1.0f, "smg" to 0.7f, "pistol" to 0.4f, "shotgun" to 0.95f, "sniper" to 1.3f, "rocket" to 1.2f, "akm" to 1.0f, "sks" to 1.15f, "uzi" to 0.6f, "lmg" to 1.15f, "s686" to 0.9f)
         val weaponCol = mapOf(
             "rifle" to floatArrayOf(0.25f, 0.3f, 0.25f), "smg" to floatArrayOf(0.3f, 0.3f, 0.38f), "pistol" to floatArrayOf(0.35f, 0.35f, 0.35f),
-            "shotgun" to floatArrayOf(0.45f, 0.28f, 0.15f), "sniper" to floatArrayOf(0.2f, 0.34f, 0.15f), "rocket" to floatArrayOf(0.3f, 0.4f, 0.22f)
+            "shotgun" to floatArrayOf(0.45f, 0.28f, 0.15f), "sniper" to floatArrayOf(0.2f, 0.34f, 0.15f), "rocket" to floatArrayOf(0.3f, 0.4f, 0.22f),
+            "akm" to floatArrayOf(0.4f, 0.28f, 0.16f), "sks" to floatArrayOf(0.38f, 0.27f, 0.15f), "uzi" to floatArrayOf(0.28f, 0.28f, 0.34f),
+            "lmg" to floatArrayOf(0.2f, 0.22f, 0.2f), "s686" to floatArrayOf(0.42f, 0.3f, 0.18f)
         )
         var weapN = 0
         fun weaponBox(x: Float, y: Float, z: Float, key: String) {
@@ -6949,10 +7444,30 @@ end
             o.ry = rnd.nextFloat() * 360f
         }
         fun randomWeapon(x: Float, y: Float, z: Float) = weaponBox(x, y, z, weaponKeys[rnd.nextInt(weaponKeys.size)])
+        // gun attachments lie around too: red dot, 2x scope, 4x scope, suppressor, extended magazine, vertical grip
+        val attCol = arrayOf(floatArrayOf(0.9f, 0.2f, 0.2f), floatArrayOf(0.2f, 0.8f, 0.8f), floatArrayOf(0.2f, 0.5f, 0.95f),
+            floatArrayOf(0.3f, 0.3f, 0.36f), floatArrayOf(0.95f, 0.6f, 0.1f), floatArrayOf(0.55f, 0.38f, 0.2f))
+        val attPick = intArrayOf(0, 0, 1, 1, 2, 3, 3, 4, 4, 5)
+        var attN = 0
+        fun attBox(x: Float, y: Float, z: Float, kind: Int = -1) {
+            attN++
+            val t = if (kind >= 0) kind else attPick[rnd.nextInt(attPick.size)]
+            val o = mk(scene, Shape.CUBE, "Attachment " + attN, x, y, z, 0.3f, 0.3f, 0.3f, attCol[t],
+                BR_AMMO.replace("%F%", "addAtt" + (t + 1)).replace("%N%", "1"))
+            o.collider = 2; o.emit = 0.5f; o.shadow = false
+        }
         var grenN = 0
         fun grenadePack(x: Float, y: Float, z: Float) {
             grenN++
-            val o = mk(scene, Shape.SPHERE, "Grenades " + grenN, x, y, z, 0.32f, 0.32f, 0.32f, floatArrayOf(0.22f, 0.4f, 0.16f), BR_GRENADE)
+            // half of the packs are frag grenades, a quarter smoke grenades and a quarter fire grenades
+            val t = rnd.nextInt(4)
+            val o = when (t) {
+                2 -> mk(scene, Shape.SPHERE, "Smoke " + grenN, x, y, z, 0.32f, 0.32f, 0.32f, floatArrayOf(0.75f, 0.75f, 0.78f),
+                    BR_AMMO.replace("%F%", "addSmoke").replace("%N%", "2"))
+                3 -> mk(scene, Shape.SPHERE, "Fire " + grenN, x, y, z, 0.32f, 0.32f, 0.32f, floatArrayOf(0.95f, 0.4f, 0.1f),
+                    BR_AMMO.replace("%F%", "addFire").replace("%N%", "2"))
+                else -> mk(scene, Shape.SPHERE, "Grenades " + grenN, x, y, z, 0.32f, 0.32f, 0.32f, floatArrayOf(0.22f, 0.4f, 0.16f), BR_GRENADE)
+            }
             o.collider = 2; o.emit = 0.4f; o.shadow = false
         }
         for (l in houseLoot) {
@@ -6962,11 +7477,13 @@ end
                 2 -> randomWeapon(l[0], l[1], l[2])
                 else -> grenadePack(l[0], l[1], l[2])
             }
+            if (rnd.nextInt(4) == 0) attBox(l[0] + 0.8f, l[1], l[2])
         }
         for (t in towerSpots) {
             medkit(t[0] - 1.6f, t[2] + 10f + 0.5f, t[1] - 1.6f)
             ammo(t[0] + 1.6f, t[2] + 10f + 0.5f, t[1] - 1.6f)
             weaponBox(t[0], t[2] + 10f + 0.5f, t[1] + 1.6f, "sniper")
+            attBox(t[0] + 1.6f, t[2] + 10f + 0.5f, t[1] + 1.6f, 2)
         }
         var extra = 0
         tries = 0
@@ -6976,11 +7493,12 @@ end
             val z = (rnd.nextFloat() - 0.5f) * 0.8f * map
             val h = ground(x, z) ?: continue
             if (h < seaY + 0.5f) continue
-            when (extra % 4) {
+            when (extra % 5) {
                 0 -> medkit(x, h + 0.5f, z)
                 1 -> ammo(x, h + 0.5f, z)
                 2 -> randomWeapon(x, h + 0.5f, z)
-                else -> grenadePack(x, h + 0.5f, z)
+                3 -> grenadePack(x, h + 0.5f, z)
+                else -> attBox(x, h + 0.5f, z)
             }
             extra++
         }
@@ -7072,6 +7590,7 @@ end
         scene.addButton()?.let { it.name = "Weapon"; it.x = 46f; it.y = 66f; it.sx = 0.9f }
         scene.addButton()?.let { it.name = "Aim"; it.x = 76f; it.y = 48f; it.sx = 0.9f }
         scene.addButton()?.let { it.name = "Grenade"; it.x = 92f; it.y = 70f; it.sx = 0.9f }
+        scene.addButton()?.let { it.name = "Nade"; it.x = 77f; it.y = 84f; it.sx = 0.8f }
         scene.addButton()?.let { it.name = "Heal"; it.x = 46f; it.y = 80f; it.sx = 0.8f }
         scene.addButton()?.let { it.name = "Bag"; it.x = 62f; it.y = 86f; it.sx = 0.8f }
         scene.addButton()?.let { it.name = "Run"; it.x = 18f; it.y = 34f; it.sx = 0.9f }
