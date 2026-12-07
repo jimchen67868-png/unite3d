@@ -2631,6 +2631,9 @@ end
 nadeCharge = 0
 nadeCharging = false
 nadeStep = 0
+NADEFUSE = { 5, 5, 0 }     -- the fuse in seconds: frag, smoke (the fire grenade bursts when it hits something)
+nadeFuse = 0
+nadeSec = -1
 
 -- the line curve that shows where the grenade will fly and land while you hold the button
 nadePath = nil
@@ -2750,21 +2753,43 @@ function nadeInput(dt)
     nadeCharging = true
     nadeCharge = 0.3
     nadeStep = 0
+    nadeFuse = NADEFUSE[nadeType]
+    nadeSec = -1
     playSound("pin", 0.8)
-    log("Hold to throw farther, let go to throw")
+    log("The pin is out. Hold to throw farther (the fuse is running!), let go to throw")
   end
   if nadeCharging then
     aimT = 0.5
     if input.buttons["Grenade"] then
       nadeCharge = math.min(1, nadeCharge + dt / 1.2)
+      -- the fuse runs while you hold it: let go in time (a smoke or frag grenade goes off in your hand when it runs out)
+      if nadeFuse > 0 or NADEFUSE[nadeType] > 0 then
+        nadeFuse = nadeFuse - dt
+        if nadeFuse <= 0 then
+          nadeCharging = false
+          hideNadePath()
+          addNade(nadeType, -1)
+          if nadeType == 2 then
+            smokeBurst(self.x, self.y + 0.3, self.z)
+          else
+            explode(self.x, self.y, self.z)
+          end
+          log("It went off in your hand!")
+          return
+        end
+      end
       local step = math.floor(nadeCharge * 4 + 0.001)
-      if step ~= nadeStep then
+      local sec = math.ceil(math.max(0, nadeFuse))
+      if step ~= nadeStep or sec ~= nadeSec then
         nadeStep = step
+        nadeSec = sec
         local bar = ""
         for i = 1, 4 do
           if i <= step then bar = bar .. "#" else bar = bar .. "-" end
         end
-        log("Throw power [" .. bar .. "]")
+        local fz = ""
+        if NADEFUSE[nadeType] > 0 then fz = "   fuse " .. sec .. " s" end
+        log("Throw power [" .. bar .. "]" .. fz)
       end
       showNadePath(nadeCharge)
     else
@@ -2815,14 +2840,14 @@ function throwGrenade(power)
   g.vy = fy0 * sp + 5
   g.vz = fz0 * sp
   g.nk = nt
-  if nt == 2 then g.fuse = 2 elseif nt == 3 then g.fuse = 5 else g.fuse = 3 end
+  if nt == 3 then g.fuse = 5 else g.fuse = math.max(0.3, nadeFuse) end   -- what is left of the fuse (throw it with 1 second left: it goes off as it lands)
   grenList[#grenList + 1] = g
   if nt == 2 then
     log("Smoke grenade thrown (" .. smokes .. " left)")
   elseif nt == 3 then
     log("Fire grenade thrown (" .. fires .. " left) - it bursts where it lands")
   else
-    log("Grenade thrown (" .. grenades .. " left) - it explodes in 3 seconds")
+    log("Grenade thrown (" .. grenades .. " left) - it explodes in " .. math.ceil(g.fuse) .. " seconds")
   end
 end
 
@@ -2862,13 +2887,20 @@ function updateGrenades(dt)
   end
 end
 
--- a smoke grenade: a thick grey cloud (about 6 m wide) that hides what is behind it for about 25 seconds.
--- It is made of only a few big puffs: many see-through puffs on top of each other make the phone slow.
+-- a smoke grenade: it bursts where it is (in the air too) into a ring of smoke that spreads and slowly sinks to the ground,
+-- and then keeps a wispy cloud (about 6 m wide) for about 25 seconds. Few puffs: many see-through puffs make the phone slow.
 function smokeBurst(x, y, z)
-  smokeList[#smokeList + 1] = { x = x, y = y + 0.3, z = z, t = 25, e = 0 }
+  smokeList[#smokeList + 1] = { x = x, y = y + 0.3, z = z, t = 25, e = 0.5 }
   playSound("hit", 0.7, 0.5)
-  for k = 1, 4 do
-    puff(x + (math.random() - 0.5) * 3, y + 0.5 + math.random() * 1.5, z + (math.random() - 0.5) * 3, 0.82, 0.83, 0.86, 4.8, 1.0, 7, 0.95, 0.1, 0.8)
+  local a0 = math.random() * 6.28
+  for k = 1, 8 do
+    local a = a0 + k / 8 * 6.28
+    local r = 0.8 + math.random() * 0.8
+    local o = puff(x + math.cos(a) * r, y + 0.3 + math.random() * 0.6, z + math.sin(a) * r, 0.86, 0.87, 0.9, 3.6 + math.random() * 1.4, 1.0, 7, 0.7, -0.5, 0.2)
+    if o ~= nil then
+      o.vx = math.cos(a) * 1.3
+      o.vz = math.sin(a) * 1.3
+    end
   end
 end
 
@@ -2877,10 +2909,12 @@ function updateSmoke(dt)
     local c = smokeList[i]
     c.t = c.t - dt
     c.e = c.e - dt
+    -- the cloud sinks to the ground (and stops on a floor or the roof of a building)
+    local g = groundHeight(c.x, c.z)
+    if c.y > g + 0.5 and not pointInWall(c.x, c.y - 0.7, c.z) then c.y = c.y - 0.7 * dt end
     if c.e <= 0 and c.t > 6 then
-      c.e = 0.6
-      -- one puff every 0.6 s, each living 7 s: about 12 puffs in the cloud
-      puff(c.x + (math.random() - 0.5) * 4.5, c.y + 0.3 + math.random() * 2, c.z + (math.random() - 0.5) * 4.5, 0.82, 0.83, 0.86, 4.8, 1.0, 7, 0.95, 0.1, 0.5)
+      c.e = 0.7
+      puff(c.x + (math.random() - 0.5) * 4.5, c.y + math.random() * 1.8, c.z + (math.random() - 0.5) * 4.5, 0.86, 0.87, 0.9, 3.4 + math.random() * 1.6, 1.0, 7, 0.7, 0.05, 0.5)
     end
     if c.t <= 0 then table.remove(smokeList, i) end
   end
