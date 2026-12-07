@@ -6925,7 +6925,8 @@ end
                 val h0 = top + 3.9f * f
                 addStair(bx - 3.284f, bx + 0.186f, bz - 7.995f, bz - 4.595f, 0.34f, 10, 0.185f, h0, 0)
                 addStair(bx - 3.324f, bx + 3.256f, bz - 10.585f, bz - 7.655f, 1f, 0, 0f, h0 + 1.85f, 0, true)
-                addStair(bx + 0.166f, bx + 3.256f, bz - 7.715f, bz - 4.315f, 0.34f, 10, 0.185f, h0 + 1.85f, 1)
+                // the second flight has 11 steps and ends exactly at the edge of the next floor, so the last step is not higher than the others
+                addStair(bx + 0.166f, bx + 3.256f, bz - 7.715f, bz - 4.605f, 0.2827f, 11, 0.18636f, h0 + 1.85f, 1)
             }
             // loot inside: medkits, ammo, weapons and grenades on every floor
             var li = 0
