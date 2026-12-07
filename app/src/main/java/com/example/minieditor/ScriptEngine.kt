@@ -77,7 +77,7 @@ class ScriptEngine(private val scene: Scene, private val log: (String) -> Unit) 
     private val worldPushed = FloatArray(7)
     private var time = 0f
     private var spawnCount = 0
-    private val maxObjects = 2400
+    private val maxObjects = 4500
 
     var touching = false
     var touchX = 0f

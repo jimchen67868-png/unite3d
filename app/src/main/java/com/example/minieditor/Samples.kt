@@ -6050,6 +6050,17 @@ end
     )
 
     /** The six parts of the soldier model with their vertex colours, or null if the files cannot be read (then the old build is used). */
+    /** The big building (assets/building/building.obj, vertex colours); null if the file or the editor cannot make it. */
+    private fun buildingModel(): ModelData? {
+        val provider = Builder.modelProvider ?: return null
+        val reader = assetReader ?: return null
+        return try {
+            provider("building_v1.obj") { reader("building/building.obj") ?: "" }
+        } catch (e: Throwable) {
+            null
+        }
+    }
+
     private fun soldierModels(): Map<String, ModelData>? {
         val provider = Builder.modelProvider ?: return null
         val reader = assetReader ?: return null
@@ -6509,6 +6520,30 @@ end
             land.hVersion++
         }
         val houses = ArrayList<FloatArray>()         // centre x, centre z, floor top y, lowest ground, floors, width, depth, room height
+        // ---- the big building (a school with 3 floors): a flat spot, levelled; it counts as a house with 0 floors, so everything keeps away from it ----
+        var bld: FloatArray? = null
+        if (map >= 300f) {
+            var bt = 0
+            while (bld == null && bt < 800) {
+                bt++
+                val bx = (rnd.nextFloat() - 0.5f) * 0.6f * map
+                val bz = (rnd.nextFloat() - 0.5f) * 0.6f * map
+                var lo = 1e9f
+                var hi = -1e9f
+                var sum = 0f
+                var ok = true
+                for (fx in floatArrayOf(-0.5f, 0f, 0.5f)) for (fz in floatArrayOf(-0.5f, 0f, 0.5f)) {
+                    val g = ground(bx + fx * BuildingData.WIDTH, bz + fz * BuildingData.DEPTH)
+                    if (g == null) ok = false else { lo = minOf(lo, g); hi = maxOf(hi, g); sum += g }
+                }
+                if (!ok || lo < seaY + 0.8f || hi - lo > 4.5f) continue
+                bld = floatArrayOf(bx, bz, sum / 9f)
+            }
+        }
+        bld?.let { b ->
+            flattenPad(b[0], b[1], BuildingData.WIDTH * 0.5f + 1f, BuildingData.DEPTH * 0.5f + 1f, b[2])
+            houses.add(floatArrayOf(b[0], b[1], b[2] + 0.02f, b[2], 0f, BuildingData.WIDTH, BuildingData.DEPTH, 3.9f))
+        }
         var tries = 0
         while (houses.size < nHouses && tries < 4000) {
             tries++
@@ -6678,6 +6713,7 @@ end
             }
         }
         for (h in houses) {
+            if (h[4] < 0.5f) continue         // the big building is made below
             houseN++
             val cx = h[0]
             val cz = h[1]
@@ -6856,6 +6892,46 @@ end
                         n++
                     }
                 }
+            }
+        }
+
+        // ---- the big building: one model for the looks, invisible boxes for the walls, floors and roof, stairs, loot ----
+        bld?.let { b ->
+            val bx = b[0]
+            val bz = b[1]
+            val top = b[2] + 0.02f           // the surface of the ground floor (no step at the door)
+            val bm = buildingModel()
+            if (bm != null) {
+                val o = scene.add(Shape.MODEL, bm, "Building")
+                o.x = bx + BuildingData.CX; o.y = top + BuildingData.CY; o.z = bz + BuildingData.CZ
+                o.sx = BuildingData.EXT; o.sy = BuildingData.EXT; o.sz = BuildingData.EXT
+                o.color = floatArrayOf(1f, 1f, 1f)
+                o.shadow = false
+            }
+            // the boxes stop the player and the bullets (the scripts look for objects named "Wall n"); they are drawn only when the model is missing
+            val boxCol = floatArrayOf(0.72f, 0.68f, 0.6f)
+            for (chunk in BuildingData.BOXES) for (bs in chunk.split(';')) {
+                val q = bs.split(',')
+                if (q.size < 6) continue
+                wallN++
+                val o = mk(scene, Shape.CUBE, "Wall " + wallN, bx + q[0].toFloat() / 100f, top + q[1].toFloat() / 100f, bz + q[2].toFloat() / 100f,
+                    q[3].toFloat() / 100f, q[4].toFloat() / 100f, q[5].toFloat() / 100f, boxCol)
+                o.collider = 1
+                o.shadow = false
+                if (bm != null) o.opacity = 0f
+            }
+            // the stair next to the middle hall: on every floor a flight up to a landing and a second flight to the next floor (10 steps each)
+            for (f in 0..2) {
+                val h0 = top + 3.9f * f
+                addStair(bx - 3.284f, bx + 0.186f, bz - 7.995f, bz - 4.595f, 0.34f, 10, 0.185f, h0, 0)
+                addStair(bx - 3.324f, bx + 3.256f, bz - 10.585f, bz - 7.655f, 1f, 0, 0f, h0 + 1.85f, 0, true)
+                addStair(bx + 0.166f, bx + 3.256f, bz - 7.715f, bz - 4.315f, 0.34f, 10, 0.185f, h0 + 1.85f, 1)
+            }
+            // loot inside: medkits, ammo, weapons and grenades on every floor
+            var li = 0
+            while (li + 3 < BuildingData.LOOT.size) {
+                houseLoot.add(floatArrayOf(bx + BuildingData.LOOT[li], top + BuildingData.LOOT[li + 1], bz + BuildingData.LOOT[li + 2], BuildingData.LOOT[li + 3]))
+                li += 4
             }
         }
 
