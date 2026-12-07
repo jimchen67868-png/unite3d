@@ -46,6 +46,8 @@ class ScriptEngine(private val scene: Scene, private val log: (String) -> Unit) 
     @Volatile var profile = ""
     private var profFrames = 0
     private var tLua = 0L
+    private var tPre = 0L
+    private var tLockWait = 0L
     private var tPull = 0L
     private var tRig = 0L
     private var tCollide = 0L
@@ -537,6 +539,49 @@ class ScriptEngine(private val scene: Scene, private val log: (String) -> Unit) 
         }
     }
 
+    private val groundedPrev = HashSet<SceneObject>()
+
+    private fun lowerBound(a: FloatArray, n: Int, v: Float): Int {
+        var lo = 0
+        var hi = n
+        while (lo < hi) {
+            val mid = (lo + hi) ushr 1
+            if (a[mid] < v) lo = mid + 1 else hi = mid
+        }
+        return lo
+    }
+
+    /** The moved solid i is pushed out of the solid j. */
+    private fun resolvePair(cols: ArrayList<SceneObject>, moved: BooleanArray, i: Int, j: Int) {
+        val a = cols[i]
+        val b = cols[j]
+        if (b.collider != 1) return
+        val ov = overlap(a, b, 0f) ?: return
+        val k = if (moved[j]) 0.5f else 1f
+        val dx = a.x - b.x
+        val dy = a.y - b.y
+        val dz = a.z - b.z
+        if (ov[0] <= ov[1] && ov[0] <= ov[2]) {
+            a.x += (if (dx >= 0f) 1f else -1f) * ov[0] * k
+        } else if (ov[1] <= ov[2]) {
+            a.y += (if (dy >= 0f) 1f else -1f) * ov[1] * k
+            if (dy >= 0f) grounded.add(a)
+        } else {
+            a.z += (if (dz >= 0f) 1f else -1f) * ov[2] * k
+        }
+    }
+
+    /** A moved object i touches j: the collision scripts of both run. */
+    private fun touchPair(cols: ArrayList<SceneObject>, moved: BooleanArray, i: Int, j: Int) {
+        if (j == i) return
+        if (moved[j] && j < i) return   // this pair was done when j was the moved one
+        val lo = if (i < j) i else j
+        val hi = if (i < j) j else i
+        if (overlap(cols[lo], cols[hi], -0.002f) == null) return
+        fire(cols[lo], cols[hi])
+        fire(cols[hi], cols[lo])
+    }
+
     /**
      * Solid objects that moved this frame are pushed out of other solid objects (axis-aligned boxes sized by scale;
      * rotation is ignored). Triggers and solids call oncollide(other). Sets self.grounded for objects standing on something.
@@ -558,28 +603,35 @@ class ScriptEngine(private val scene: Scene, private val log: (String) -> Unit) 
             p == null || abs(o.x - p[0]) > 1e-5f || abs(o.y - p[1]) > 1e-5f || abs(o.z - p[2]) > 1e-5f
         }
         grounded.clear()
+        // broad phase: the solids sorted by x; an object that moved only meets the ones near it in x (the very big ones are always tested).
+        // This keeps the cost low when a scene has thousands of walls.
+        val big = ArrayList<Int>()
+        val idxList = ArrayList<Int>(n)
+        var maxHalf = 0f
+        for (i in 0 until n) {
+            val o = cols[i]
+            if (o.sx > 120f || o.sz > 120f) big.add(i) else {
+                idxList.add(i)
+                if (0.5f * o.sx > maxHalf) maxHalf = 0.5f * o.sx
+            }
+        }
+        idxList.sortBy { cols[it].x }
+        val m = idxList.size
+        val order = IntArray(m) { idxList[it] }
+        val xs = FloatArray(m) { cols[order[it]].x }
         repeat(2) {
             for (i in 0 until n) {
                 val a = cols[i]
                 if (a.collider != 1 || !moved[i]) continue
-                for (j in 0 until n) {
-                    if (i == j) continue
-                    val b = cols[j]
-                    if (b.collider != 1) continue
-                    val ov = overlap(a, b, 0f) ?: continue
-                    val k = if (moved[j]) 0.5f else 1f
-                    val dx = a.x - b.x
-                    val dy = a.y - b.y
-                    val dz = a.z - b.z
-                    if (ov[0] <= ov[1] && ov[0] <= ov[2]) {
-                        a.x += (if (dx >= 0f) 1f else -1f) * ov[0] * k
-                    } else if (ov[1] <= ov[2]) {
-                        a.y += (if (dy >= 0f) 1f else -1f) * ov[1] * k
-                        if (dy >= 0f) grounded.add(a)
-                    } else {
-                        a.z += (if (dz >= 0f) 1f else -1f) * ov[2] * k
-                    }
+                val r = 0.5f * a.sx + maxHalf + 1f
+                val hiX = a.x + r
+                var p = lowerBound(xs, m, a.x - r)
+                while (p < m && xs[p] <= hiX) {
+                    val j = order[p]
+                    p++
+                    if (j != i) resolvePair(cols, moved, i, j)
                 }
+                for (j in big) if (j != i) resolvePair(cols, moved, i, j)
             }
         }
         // solid objects stand on the terrain surface
@@ -602,25 +654,34 @@ class ScriptEngine(private val scene: Scene, private val log: (String) -> Unit) 
                 }
             }
         }
-        for ((o, t) in snapshot()) {
+        // the objects the collision moved are written to their tables (the others did not change here)
+        for (i in 0 until n) {
+            if (!moved[i]) continue
+            val o = cols[i]
+            val t = tables[o] ?: continue
             push(o, t)
-            if (o.collider != 0) t.set("grounded", LuaValue.valueOf(grounded.contains(o)))
         }
-        // only objects that moved can start a new contact: test those against all the others (not every pair)
+        // "grounded" is only written when it changed
+        for (o in grounded) if (!groundedPrev.contains(o)) tables[o]?.set("grounded", LuaValue.TRUE)
+        for (o in groundedPrev) if (!grounded.contains(o)) tables[o]?.set("grounded", LuaValue.FALSE)
+        groundedPrev.clear()
+        groundedPrev.addAll(grounded)
+        // only objects that moved can start a new contact: test those against the ones near them (not every pair)
         val mv = IntArray(n)
         var mc = 0
         for (i in 0 until n) if (moved[i]) mv[mc++] = i
         for (k in 0 until mc) {
             val i = mv[k]
-            for (j in 0 until n) {
-                if (j == i) continue
-                if (moved[j] && j < i) continue   // this pair was done when j was the moved one
-                val lo = if (i < j) i else j
-                val hi = if (i < j) j else i
-                if (overlap(cols[lo], cols[hi], -0.002f) == null) continue
-                fire(cols[lo], cols[hi])
-                fire(cols[hi], cols[lo])
+            val a = cols[i]
+            val r = 0.5f * a.sx + maxHalf + 1f
+            val hiX = a.x + r
+            var p = lowerBound(xs, m, a.x - r)
+            while (p < m && xs[p] <= hiX) {
+                val j = order[p]
+                p++
+                touchPair(cols, moved, i, j)
             }
+            for (j in big) touchPair(cols, moved, i, j)
         }
         if (fired) pullAll()   // only when a collision script ran (it may have changed things)
     }
@@ -681,6 +742,7 @@ class ScriptEngine(private val scene: Scene, private val log: (String) -> Unit) 
 
     fun update(rawDt: Float) {
         val dt = rawDt * (settingsObj()?.sx ?: 1f).coerceIn(0f, 5f)
+        val tStart = System.nanoTime()
         time += dt
         frameNo++
         for ((o, _) in tables) {
@@ -694,6 +756,7 @@ class ScriptEngine(private val scene: Scene, private val log: (String) -> Unit) 
         updateInput()
         pushWorld()
         val p0 = System.nanoTime()
+        tPre += p0 - tStart
         for (inst in instances.toList()) {
             inst.globals.set("time", time.toDouble())
             inst.globals.set("dt", dt.toDouble())
@@ -704,7 +767,11 @@ class ScriptEngine(private val scene: Scene, private val log: (String) -> Unit) 
         val p1 = System.nanoTime()
         // everything that moves objects happens under the same lock the renderer holds while drawing,
         // so a frame is never drawn with the body moved but its parts still where they were
+        val pw = System.nanoTime()
+        var lw = 0L
         synchronized(scene.lock) {
+            lw = System.nanoTime() - pw
+            tLockWait += lw
             pullAll()
             pullWorld()
             pullCamera()
@@ -718,7 +785,7 @@ class ScriptEngine(private val scene: Scene, private val log: (String) -> Unit) 
             val p5 = System.nanoTime()
             Rig.apply(scene)
             val p6 = System.nanoTime()
-            tPull += p2 - p1
+            tPull += (p2 - p1) - lw
             tRig += (p3 - p2) + (p6 - p5)
             tCollide += p4 - p3
             tKeep += p5 - p4
@@ -728,13 +795,13 @@ class ScriptEngine(private val scene: Scene, private val log: (String) -> Unit) 
         if (profFrames >= 60) {
             val f = profFrames
             val sb = StringBuilder()
-            sb.append("lua ").append(tLua / 1000000L / f).append(" pull ").append(tPull / 1000000L / f)
+            sb.append("pre ").append(tPre / 1000000L / f).append(" lock ").append(tLockWait / 1000000L / f).append(" lua ").append(tLua / 1000000L / f).append(" pull ").append(tPull / 1000000L / f)
                 .append(" rig ").append(tRig / 1000000L / f).append(" collide ").append(tCollide / 1000000L / f)
                 .append(" keep ").append(tKeep / 1000000L / f).append(" ms. slowest scripts: ")
             for (i in instances.sortedByDescending { it.ns }.take(3)) sb.append(i.obj.name).append(' ').append(i.ns / 1000000L / f).append("  ")
             profile = sb.toString()
             for (i in instances) i.ns = 0L
-            tLua = 0L; tPull = 0L; tRig = 0L; tCollide = 0L; tKeep = 0L
+            tLua = 0L; tPull = 0L; tRig = 0L; tCollide = 0L; tKeep = 0L; tPre = 0L; tLockWait = 0L
             profFrames = 0
         }
         watchFrame++
