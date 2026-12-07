@@ -1320,6 +1320,7 @@ function enterCar(c, seat)
 end
 
 function leaveCar(force)
+  carPitchS = nil
   local c = carObj
   if not force and c ~= nil and c.kind == "plane" and ((c.agl or 0) > 1 or math.abs(c.speed or 0) > 5) then
     log("Land and stop the plane first")
@@ -1409,6 +1410,17 @@ function carRide(dt)
     return
   end
   local st = seatDef(c, self.seat or 1)
+  -- first person in a car, a bike or a tank: the view tips up or down with the slope the vehicle drives on
+  local vk = c.kind
+  if camera.firstPerson and (vk == nil or vk == "bike" or vk == "tank") then
+    local rxNow = c.rx or 0
+    if carPitchS == nil then carPitchS = rxNow end
+    local before = carPitchS
+    carPitchS = carPitchS + (rxNow - carPitchS) * math.min(1, dt * 6)
+    camera.pitch = camera.pitch - (carPitchS - before)      -- the nose goes up: you look up
+  else
+    carPitchS = nil
+  end
   if runBtn ~= nil then runBtn.opacity = 0 end
   camera.lift = st[4] or 0     -- the camera pivot stays up on the vehicle even when the body sits low inside it
   local r = math.rad(c.ry)
