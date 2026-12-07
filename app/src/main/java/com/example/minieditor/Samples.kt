@@ -2862,12 +2862,13 @@ function updateGrenades(dt)
   end
 end
 
--- a smoke grenade: a thick grey cloud (about 5 m wide) that hides what is behind it for about 25 seconds
+-- a smoke grenade: a thick grey cloud (about 6 m wide) that hides what is behind it for about 25 seconds.
+-- It is made of only a few big puffs: many see-through puffs on top of each other make the phone slow.
 function smokeBurst(x, y, z)
   smokeList[#smokeList + 1] = { x = x, y = y + 0.3, z = z, t = 25, e = 0 }
   playSound("hit", 0.7, 0.5)
-  for k = 1, 10 do
-    puff(x + (math.random() - 0.5) * 3, y + 0.3 + math.random() * 1.5, z + (math.random() - 0.5) * 3, 0.82, 0.83, 0.86, 3.5, 1.4, 6, 0.9, 0.3, 1.2)
+  for k = 1, 4 do
+    puff(x + (math.random() - 0.5) * 3, y + 0.5 + math.random() * 1.5, z + (math.random() - 0.5) * 3, 0.82, 0.83, 0.86, 4.8, 1.0, 7, 0.95, 0.1, 0.8)
   end
 end
 
@@ -2876,11 +2877,10 @@ function updateSmoke(dt)
     local c = smokeList[i]
     c.t = c.t - dt
     c.e = c.e - dt
-    if c.e <= 0 and c.t > 4 then
-      c.e = 0.35
-      for k = 1, 3 do
-        puff(c.x + (math.random() - 0.5) * 5, c.y + math.random() * 2.2, c.z + (math.random() - 0.5) * 5, 0.82, 0.83, 0.86, 4.2, 1.1, 7, 0.9, 0.15, 0.3)
-      end
+    if c.e <= 0 and c.t > 6 then
+      c.e = 0.6
+      -- one puff every 0.6 s, each living 7 s: about 12 puffs in the cloud
+      puff(c.x + (math.random() - 0.5) * 4.5, c.y + 0.3 + math.random() * 2, c.z + (math.random() - 0.5) * 4.5, 0.82, 0.83, 0.86, 4.8, 1.0, 7, 0.95, 0.1, 0.5)
     end
     if c.t <= 0 then table.remove(smokeList, i) end
   end
@@ -2903,8 +2903,8 @@ function updateFires(dt)
     f.e = f.e - dt
     f.d = f.d - dt
     if f.e <= 0 then
-      f.e = 0.1
-      for k = 1, 3 do
+      f.e = 0.15
+      for k = 1, 2 do
         local px = f.x + (math.random() - 0.5) * 6.4
         local pz = f.z + (math.random() - 0.5) * 6.4
         local fl = puff(px, groundHeight(px, pz) + 0.3, pz, 1, 0.42 + math.random() * 0.3, 0.08, 0.9, 0.8, 0.6, 0.7, 1.8, 0.3)
