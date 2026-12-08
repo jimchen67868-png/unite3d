@@ -1330,6 +1330,12 @@ function leaveCar(force)
   carPitchPrev = 0
   carPitchS = nil
   local c = carObj
+  if c ~= nil and c.kind == nil and not c.glassGone then
+    local gl0 = find(c.name .. " glass")
+    if gl0 ~= nil then
+      if (c.glassHits or 0) >= 1 then gl0.opacity = 0.4 else gl0.opacity = 0.12 end
+    end
+  end
   if not force and c ~= nil and c.kind == "plane" and ((c.agl or 0) > 1 or math.abs(c.speed or 0) > 5) then
     log("Land and stop the plane first")
     return
@@ -1411,6 +1417,8 @@ function handleShooting(dt)
   end
 end
 
+ROADLOOK = { 4, 8, 14, 22, 35, 50 }      -- how far ahead (m) the first person view in a vehicle looks at the ground
+
 function carRide(dt)
   local c = carObj
   if c == nil then
@@ -1423,11 +1431,21 @@ function carRide(dt)
   -- Your own look up / down is kept: only the slope part is added and taken away.
   local vk = c.kind
   if camera.firstPerson and (vk == nil or vk == "bike" or vk == "tank") then
+    -- the highest ground ahead (as an angle from the ground under the car) is put in the middle of the view: the ground always fills the lower
+    -- half of the screen, never only sky and never only hill. Flat ground gives 0 (a level view).
     local rr = math.rad(c.ry)
     local gHere = groundHeight(c.x, c.z) or 0
-    local gAhead = groundHeight(c.x - math.sin(rr) * 12, c.z - math.cos(rr) * 12) or gHere
-    local want = math.deg(math.atan2(gAhead - gHere, 12))
-    want = math.max(-25, math.min(25, want))
+    local want = -90
+    for k = 1, 6 do
+      local d = ROADLOOK[k]
+      local g = groundHeight(c.x - math.sin(rr) * d, c.z - math.cos(rr) * d)
+      if g ~= nil then
+        local ang = math.deg(math.atan2(g - gHere, d))
+        if ang > want then want = ang end
+      end
+    end
+    if want < -89 then want = 0 end
+    want = math.max(-30, math.min(30, want))
     carPitchS = (carPitchS or 0) + (want - (carPitchS or 0)) * math.min(1, dt * 3)
     camera.pitch = camera.pitch + (carPitchPrev or 0) - carPitchS
     carPitchPrev = carPitchS
@@ -1437,7 +1455,26 @@ function carRide(dt)
     carPitchS = nil
   end
   if runBtn ~= nil then runBtn.opacity = 0 end
-  camera.lift = st[4] or 0     -- the camera pivot stays up on the vehicle even when the body sits low inside it
+  local lift = st[4] or 0     -- the camera pivot stays up on the vehicle even when the body sits low inside it
+  if camera.firstPerson and c.kind == nil then
+    -- in a car the eye sits inside the cabin (below the roof): you look out through the windshield over the dashboard.
+    -- (Before it was above the roof, so the roof and the glass frame filled the screen.)
+    lift = lift - 0.5
+  end
+  camera.lift = lift
+  -- the glass of the cabin is hidden when you look through it from inside, and shown from outside
+  if c.kind == nil and not c.glassGone then
+    local gl = find(c.name .. " glass")
+    if gl ~= nil then
+      if camera.firstPerson then
+        gl.opacity = 0
+      elseif (c.glassHits or 0) >= 1 then
+        gl.opacity = 0.4
+      else
+        gl.opacity = 0.12
+      end
+    end
+  end
   local r = math.rad(c.ry)
   self.x = c.x + math.cos(r) * st[1] + math.sin(r) * st[2]
   self.z = c.z - math.sin(r) * st[1] + math.cos(r) * st[2]
