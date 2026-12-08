@@ -47,6 +47,7 @@ class ScriptEngine(private val scene: Scene, private val log: (String) -> Unit) 
     private var profFrames = 0
     private var tLua = 0L
     private var tPre = 0L
+    private var quietInit = false
     private var tLockWait = 0L
     private var tPull = 0L
     private var tRig = 0L
@@ -755,6 +756,12 @@ class ScriptEngine(private val scene: Scene, private val log: (String) -> Unit) 
         for ((o, t) in snapshot()) push(o, t)
         updateInput()
         pushWorld()
+        if (!quietInit) {
+            // the objects that exist at the start and have no script (walls, floors, props) are quiet at once: they are only looked at every 8th time.
+            // (Before they needed 90 looks, which took many seconds on a slow phone, and the pull step was slow all that time.)
+            quietInit = true
+            for ((o, _) in tables) if (!instByObj.containsKey(o)) pushCache[o]?.let { it[18] = 90f }
+        }
         val p0 = System.nanoTime()
         tPre += p0 - tStart
         for (inst in instances.toList()) {

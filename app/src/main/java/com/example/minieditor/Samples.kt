@@ -1413,10 +1413,11 @@ function carRide(dt)
   -- first person in a car, a bike or a tank: the view tips up or down with the slope the vehicle drives on
   local vk = c.kind
   if camera.firstPerson and (vk == nil or vk == "bike" or vk == "tank") then
-    local rxNow = c.rx or 0
+    -- only 60% of the slope and never more than 18 degrees: on a steep mountain the view must not point at the sky
+    local rxNow = math.max(-30, math.min(30, c.rx or 0)) * 0.6
     if carPitchS == nil then carPitchS = rxNow end
     local before = carPitchS
-    carPitchS = carPitchS + (rxNow - carPitchS) * math.min(1, dt * 6)
+    carPitchS = carPitchS + (rxNow - carPitchS) * math.min(1, dt * 4)
     camera.pitch = camera.pitch - (carPitchS - before)      -- the nose goes up: you look up
   else
     carPitchS = nil
