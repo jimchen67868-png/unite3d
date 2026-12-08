@@ -1305,6 +1305,9 @@ function enterCar(c, seat)
   swimming = false
   camera.dist = c.camDist or 6.5
   camera.yaw = c.ry     -- the camera starts behind the vehicle
+  -- the view starts level: straight ahead in first person, a little from above in third person (it must not keep looking up or down from before)
+  if camera.firstPerson then camera.pitch = 0 else camera.pitch = 12 end
+  carPitchS = nil
   playSound("door", 0.8, 0.8)
   if seat == 1 and c.kind == "heli" then
     log("Pilot seat: the rotor spins up. Joystick up / down = forward / back, left / right = turn. CLIMB and DESCEND buttons = height. You can shoot. DRIVE = get out (in the air you jump with a parachute; you can land on roofs)")
