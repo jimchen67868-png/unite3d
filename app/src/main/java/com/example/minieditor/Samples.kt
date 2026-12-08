@@ -1308,6 +1308,8 @@ function enterCar(c, seat)
   -- the view starts level: straight ahead in first person, a little from above in third person (it must not keep looking up or down from before)
   if camera.firstPerson then camera.pitch = 0 else camera.pitch = 12 end
   carPitchS = nil
+  carDbgN = 0
+  carDbgT = 0
   playSound("door", 0.8, 0.8)
   if seat == 1 and c.kind == "heli" then
     log("Pilot seat: the rotor spins up. Joystick up / down = forward / back, left / right = turn. CLIMB and DESCEND buttons = height. You can shoot. DRIVE = get out (in the air you jump with a parachute; you can land on roofs)")
@@ -1424,6 +1426,14 @@ function carRide(dt)
     camera.pitch = camera.pitch - (carPitchS - before)      -- the nose goes up: you look up
   else
     carPitchS = nil
+  end
+  -- a readout for the first seconds in a vehicle (to find why the view can be wrong): the view angles, the zoom and the eye height above the ground
+  carDbgT = (carDbgT or 0) - dt
+  if carDbgT <= 0 and (carDbgN or 0) < 8 then
+    carDbgT = 1
+    carDbgN = (carDbgN or 0) + 1
+    local gg = groundHeight(self.x, self.z) or 0
+    log(string.format("VIEW fp=%s pitch=%.0f yaw=%.0f fov=%.0f lift=%.1f eye above ground=%.1f car rx=%.0f ry=%.0f", tostring(camera.firstPerson), camera.pitch, camera.yaw, camera.fov or 0, camera.lift or 0, self.y + 1.08 - gg, c.rx or 0, c.ry or 0))
   end
   if runBtn ~= nil then runBtn.opacity = 0 end
   camera.lift = st[4] or 0     -- the camera pivot stays up on the vehicle even when the body sits low inside it
