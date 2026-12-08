@@ -1418,26 +1418,23 @@ function carRide(dt)
     return
   end
   local st = seatDef(c, self.seat or 1)
-  -- first person in a car, a bike or a tank: the view tips up or down with the slope the vehicle stands on, from the first moment
-  -- (on a steep slope a level view looks into the ground). Your own look up / down is kept: only the slope part is added and taken away.
+  -- first person in a car, a bike or a tank: the view looks along the road, like a driver does. It tips up or down with the slope of the
+  -- ground 12 m ahead (flat ground: no change; going up a hill the view goes up and sees the hill, over a crest it goes down).
+  -- Your own look up / down is kept: only the slope part is added and taken away.
   local vk = c.kind
   if camera.firstPerson and (vk == nil or vk == "bike" or vk == "tank") then
-    local rxNow = math.max(-35, math.min(35, c.rx or 0))
-    carPitchS = (carPitchS or 0) + (rxNow - (carPitchS or 0)) * math.min(1, dt * 4)
+    local rr = math.rad(c.ry)
+    local gHere = groundHeight(c.x, c.z) or 0
+    local gAhead = groundHeight(c.x - math.sin(rr) * 12, c.z - math.cos(rr) * 12) or gHere
+    local want = math.deg(math.atan2(gAhead - gHere, 12))
+    want = math.max(-25, math.min(25, want))
+    carPitchS = (carPitchS or 0) + (want - (carPitchS or 0)) * math.min(1, dt * 3)
     camera.pitch = camera.pitch + (carPitchPrev or 0) - carPitchS
     carPitchPrev = carPitchS
   else
     if carPitchPrev ~= nil and carPitchPrev ~= 0 then camera.pitch = camera.pitch + carPitchPrev end
     carPitchPrev = 0
     carPitchS = nil
-  end
-  -- a readout for the first seconds in a vehicle (to find why the view can be wrong): the view angles, the zoom and the eye height above the ground
-  carDbgT = (carDbgT or 0) - dt
-  if carDbgT <= 0 and (carDbgN or 0) < 4 then
-    carDbgT = 1
-    carDbgN = (carDbgN or 0) + 1
-    local gg = groundHeight(self.x, self.z) or 0
-    log(string.format("VIEW fp=%s pitch=%.0f yaw=%.0f fov=%.0f lift=%.1f eye above ground=%.1f car rx=%.0f ry=%.0f", tostring(camera.firstPerson), camera.pitch, camera.yaw, camera.fov or 0, camera.lift or 0, self.y + 1.08 - gg, c.rx or 0, c.ry or 0))
   end
   if runBtn ~= nil then runBtn.opacity = 0 end
   camera.lift = st[4] or 0     -- the camera pivot stays up on the vehicle even when the body sits low inside it
@@ -7810,31 +7807,7 @@ end
             vm.opacity = 0.02f
         }
 
-        if (large) {
-            // a car close to where you start, on dry ground that is nearly flat (not on a steep slope, where you would look into the hill)
-            var carDone = false
-            var ct = 0
-            while (!carDone && ct < 80) {
-                ct++
-                val ca = rnd.nextFloat() * 6.2832f
-                val cd = 5f + rnd.nextFloat() * 10f
-                val ccx = px + Math.cos(ca.toDouble()).toFloat() * cd
-                val ccz = pz + Math.sin(ca.toDouble()).toFloat() * cd
-                val g0 = ground(ccx, ccz) ?: continue
-                if (g0 < seaY + 1f) continue
-                var gentle = true
-                for (o in floatArrayOf(-2.4f, 2.4f)) {
-                    val g1 = ground(ccx, ccz + o) ?: g0
-                    val g2 = ground(ccx + o * 0.5f, ccz) ?: g0
-                    if (Math.abs(g1 - g0) > 0.45f || Math.abs(g2 - g0) > 0.35f) gentle = false
-                }
-                if (!gentle) continue
-                if (houses.any { Math.hypot((it[0] - ccx).toDouble(), (it[1] - ccz).toDouble()) < 0.5 * maxOf(it[5], it[6]) + 4.0 }) continue
-                buildCar(ccx, ccz, 0f)
-                carDone = true
-            }
-            if (!carDone) buildCar(px + 7f, pz, 0f)
-        }
+        if (large) buildCar(px + 7f, pz, 0f)     // a car close to where you start
 
         // ---- enemy soldiers ----
         var bots = 0
