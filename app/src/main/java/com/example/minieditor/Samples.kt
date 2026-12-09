@@ -1330,7 +1330,7 @@ function leaveCar(force)
   carPitchPrev = 0
   carPitchS = nil
   local c = carObj
-  if c ~= nil and c.kind == nil and not c.glassGone then
+  if c ~= nil and not c.glassGone then
     local gl0 = find(c.name .. " glass")
     if gl0 ~= nil then
       if (c.glassHits or 0) >= 1 then gl0.opacity = 0.4 else gl0.opacity = 0.12 end
@@ -1462,8 +1462,9 @@ function carRide(dt)
     lift = lift - 0.5
   end
   camera.lift = lift
-  -- the glass of the cabin is hidden when you look through it from inside, and shown from outside
-  if c.kind == nil and not c.glassGone then
+  -- the glass of the cabin (car, helicopter, plane) is hidden when you look through it from inside, and shown from outside
+  -- (glass is drawn as a mirror at a slant: from inside it covers the view with reflections of the sky)
+  if not c.glassGone then
     local gl = find(c.name .. " glass")
     if gl ~= nil then
       if camera.firstPerson then
@@ -2273,6 +2274,15 @@ end
 
 -- fire and black smoke from a wreck, a burning vehicle (it explodes after its 5 seconds) and a vehicle that is nearly gone
 function updateWrecks(dt)
+  -- the damage that enemy bullets did to the vehicles (the enemies write it into pendDmg)
+  for i = 1, #cars do
+    local c = cars[i]
+    if c ~= nil and (c.pendDmg or 0) > 0 then
+      local pd = c.pendDmg
+      c.pendDmg = 0
+      if not c.wrecked then hurtVehicle(c, pd) end
+    end
+  end
   for i = 1, #cars do
     local c = cars[i]
     if c ~= nil and c.onFire and not c.wrecked then
@@ -4436,6 +4446,70 @@ function botShoot(dx, dz, d)
   bullets[#bullets + 1] = b
 end
 
+-- ===== the bullets of the enemies also hit vehicles; if the player sits in the vehicle he is hit too =====
+-- (the shape of each vehicle in its own frame: half width, lowest, highest, front z, back z)
+BVEH_BOX = {
+  car = { 1.0, -0.6, 1.45, -2.1, 2.1 },
+  bike = { 0.45, -0.4, 1.3, -1.1, 1.1 },
+  heli = { 0.9, -0.4, 1.55, -1.7, 4.5 },
+  plane = { 0.5, -0.5, 1.15, -4.0, 5.0 },
+  tank = { 1.6, -0.7, 1.1, -2.8, 2.8 },
+  boat = { 1.1, -0.4, 1.0, -2.6, 2.6 }
+}
+botCars = nil
+
+function botVehLocal(c, k, x, y, z)
+  local bx = BVEH_BOX[k]
+  if bx == nil then return false end
+  local dx, dz = x - c.x, z - c.z
+  local r = math.rad(c.ry)
+  local cs, sn = math.cos(r), math.sin(r)
+  local lx = dx * cs - dz * sn
+  local lz = dx * sn + dz * cs
+  local ly = y - c.y
+  return math.abs(lx) <= bx[1] and ly >= bx[2] and ly <= bx[3] and lz >= bx[4] and lz <= bx[5]
+end
+
+-- the path of one enemy bullet this frame against the vehicles; true when it hit one.
+-- The vehicle takes the damage (the player script applies it), and the player sitting in it is hit too.
+function botBulletVsVehicles(b, ox, oy, oz)
+  if botCars == nil then
+    botCars = {}
+    if findAll ~= nil then botCars = findAll("DRIVABLE" .. "-VEHICLE") end
+  end
+  local ex, ey, ez = b.x - ox, b.y - oy, b.z - oz
+  local len = math.sqrt(ex * ex + ey * ey + ez * ez)
+  if len < 0.001 then return false end
+  local steps = math.max(1, math.ceil(len / 0.5))
+  local mx, mz = (ox + b.x) / 2, (oz + b.z) / 2
+  local reach = len / 2 + 7
+  for i = 1, #botCars do
+    local c = botCars[i]
+    if c ~= nil then
+      local dx, dz = c.x - mx, c.z - mz
+      if dx * dx + dz * dz < reach * reach then
+        local k = c.kind
+        if k == nil then k = "car" end
+        for s = 1, steps do
+          local t = s / steps
+          if botVehLocal(c, k, ox + ex * t, oy + ey * t, oz + ez * t) then
+            if not c.wrecked then
+              local dmg = DMG * 0.75
+              if k == "tank" then dmg = dmg * 0.5 end
+              c.pendDmg = (c.pendDmg or 0) + dmg
+            end
+            if player.car ~= nil and player.car == c.name and not player.dead then
+              player.hp = player.hp - DMG * 0.6
+            end
+            return true
+          end
+        end
+      end
+    end
+  end
+  return false
+end
+
 function updateBullets(dt)
   for i = #bullets, 1, -1 do
     local b = bullets[i]
@@ -4443,6 +4517,7 @@ function updateBullets(dt)
     local hit = moveBullet(b, dt)
     b.life = b.life - dt
     local gone = b.life <= 0 or hit or b.y < groundHeight(b.x, b.z) - 0.1
+    if not gone and botBulletVsVehicles(b, ox, oy, oz) then gone = true end
     if not gone and not player.dead then
       local ex, ez = b.x - ox, b.z - oz
       local t = ((player.x - ox) * ex + (player.z - oz) * ez) / (ex * ex + ez * ez + 0.0001)
