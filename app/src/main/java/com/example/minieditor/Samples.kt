@@ -2103,13 +2103,13 @@ VEH_HP = { car = 1000, bike = 500, heli = 800, plane = 800, tank = 1900, boat = 
 VEH_BOX = {
   car = { 1.0, -0.6, 1.45, -2.1, 2.1 },
   bike = { 0.45, -0.4, 1.3, -1.1, 1.1 },
-  heli = { 0.9, -0.4, 1.55, -1.7, 4.5 },
+  heli = { 0.9, -0.4, 2.5, -1.7, 4.5 },
   plane = { 0.5, -0.5, 1.15, -4.0, 5.0 },
   tank = { 1.6, -0.7, 1.1, -2.8, 2.8 },
   boat = { 1.1, -0.4, 1.0, -2.6, 2.6 }
 }
 -- the glass of a vehicle: lowest, highest, half width (in the vehicle's own frame)
-VEH_GLASS = { car = { 0.25, 1.4, 0.95 }, heli = { 0.25, 1.5, 0.85 }, plane = { 0.35, 1.1, 0.45 } }
+VEH_GLASS = { car = { 0.25, 1.4, 0.95 }, heli = { 0.25, 1.85, 0.85 }, plane = { 0.35, 1.1, 0.45 } }
 vehFxT = 0
 -- how strong a blast (a grenade, a tank shell, a vehicle exploding) is against vehicles: raise it for more damage
 VEH_BLAST = 3.0
@@ -4451,7 +4451,7 @@ end
 BVEH_BOX = {
   car = { 1.0, -0.6, 1.45, -2.1, 2.1 },
   bike = { 0.45, -0.4, 1.3, -1.1, 1.1 },
-  heli = { 0.9, -0.4, 1.55, -1.7, 4.5 },
+  heli = { 0.9, -0.4, 2.5, -1.7, 4.5 },
   plane = { 0.5, -0.5, 1.15, -4.0, 5.0 },
   tank = { 1.6, -0.7, 1.1, -2.8, 2.8 },
   boat = { 1.1, -0.4, 1.0, -2.6, 2.6 }
@@ -5008,7 +5008,7 @@ end
     private val BR_HELI = """-- A helicopter. Walk up and tap DRIVE (pilot) or SEAT (passenger). The pilot: joystick up / down = forward / back, left / right = turn, CLIMB / DESCEND = height.
 -- DRIVABLE-VEHICLE (this word marks every vehicle for the player script: copies and renamed vehicles can be driven)
 SEATS = { { -0.4, -0.55, 0.47 }, { 0.4, -0.55, 0.47 }, { -0.4, 0.55, 0.47 }, { 0.4, 0.55, 0.47 } }
-HELI_CLIMB = 16      -- how fast CLIMB / DESCEND go (m/s): to 300 m in about 20 seconds
+HELI_CLIMB = 7       -- how fast CLIMB / DESCEND go (m/s)
 
 function start()
   speed = 0
@@ -5058,7 +5058,7 @@ function blockedAt(pl, x, y, z, h)
     if pl.wallAt(wx, y - 0.3, wz) or pl.wallAt(wx, y + 0.5, wz) or pl.treeAt(wx, y - 0.3, wz) or pl.treeAt(wx, y + 0.5, wz) then return true end
   end
   -- the rotor hub
-  if pl.wallAt(x - 0.3 * sn, y + 1.85, z - 0.3 * cs) then return true end
+  if pl.wallAt(x - 0.3 * sn, y + 2.45, z - 0.3 * cs) then return true end
   return false
 end
 
@@ -5182,8 +5182,8 @@ function update(dt)
     local cs, sn = math.cos(r), math.sin(r)
     local pitch = math.rad(self.rx)
     local cp, sp = math.cos(pitch), math.sin(pitch)
-    put(r1, 0, 1.85, -0.3, nx, nz, cs, sn, cp, sp, heading + spin, self.rx, 0)
-    put(r2, 0, 1.85, -0.3, nx, nz, cs, sn, cp, sp, heading + spin, self.rx, 0)
+    put(r1, 0, 2.45, -0.3, nx, nz, cs, sn, cp, sp, heading + spin, self.rx, 0)
+    put(r2, 0, 2.45, -0.3, nx, nz, cs, sn, cp, sp, heading + spin, self.rx, 0)
     put(tailR, 0.2, 0.6, 4.5, nx, nz, cs, sn, cp, sp, heading, self.rx + spin * 1.3, 0)
   end
 end
@@ -7303,11 +7303,11 @@ end
                 hparts.add(p)
                 return p
             }
-            hPart(0f, 0.85f, -0.3f, 1.6f, 1.2f, 2.0f, floatArrayOf(0.45f, 0.58f, 0.68f)).apply { opacity = 0.12f; name = "Heli " + heliN + " glass" }     // glass cabin
-            hPart(0f, 1.5f, -0.3f, 1.7f, 0.12f, 2.2f, floatArrayOf(col[0] * 0.8f, col[1] * 0.8f, col[2] * 0.8f))   // roof
+            hPart(0f, 1.05f, -0.3f, 1.6f, 1.6f, 2.0f, floatArrayOf(0.45f, 0.58f, 0.68f)).apply { opacity = 0.12f; name = "Heli " + heliN + " glass" }     // glass cabin (a high ceiling: the pilot's head fits)
+            hPart(0f, 1.9f, -0.3f, 1.7f, 0.12f, 2.2f, floatArrayOf(col[0] * 0.8f, col[1] * 0.8f, col[2] * 0.8f))   // roof (high above the seats)
             hPart(0f, 0.15f, 3.1f, 0.3f, 0.3f, 3.0f, col)                                                     // tail boom
             hPart(0f, 0.65f, 4.4f, 0.08f, 0.9f, 0.6f, col)                                                    // tail fin
-            hPart(0f, 1.7f, -0.3f, 0.14f, 0.3f, 0.14f, dark)                                                  // rotor mast
+            hPart(0f, 2.15f, -0.3f, 0.14f, 0.5f, 0.14f, dark)                                                  // rotor mast
             hPart(-0.8f, -0.8f, 0f, 0.12f, 0.12f, 3.2f, dark)                                                 // skids
             hPart(0.8f, -0.8f, 0f, 0.12f, 0.12f, 3.2f, dark)
             hPart(0f, -0.55f, -0.8f, 1.5f, 0.08f, 0.08f, dark)                                                // struts
@@ -7330,8 +7330,8 @@ end
                 o.shadow = false
                 o.ry = yawDeg
             }
-            heliFree("Heli " + heliN + " rotor1", 0f, 1.85f, -0.3f, 7f, 0.04f, 0.28f)
-            heliFree("Heli " + heliN + " rotor2", 0f, 1.85f, -0.3f, 0.28f, 0.04f, 7f)
+            heliFree("Heli " + heliN + " rotor1", 0f, 2.45f, -0.3f, 7f, 0.04f, 0.28f)
+            heliFree("Heli " + heliN + " rotor2", 0f, 2.45f, -0.3f, 0.28f, 0.04f, 7f)
             heliFree("Heli " + heliN + " tailrotor", 0.2f, 0.6f, 4.5f, 0.05f, 0.9f, 0.1f)
             body.ry = yawDeg
         }
