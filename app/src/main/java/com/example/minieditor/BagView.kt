@@ -11,6 +11,7 @@ import android.view.View
 /**
  * The backpack screen, drawn like the PUBG bag: weapon slots, ammo, grenades and medkits, and a weight bar.
  * The script sends the data as text lines (camera.bagText). A tap on a weapon or the medkit is sent back (input.bagTap).
+ * The bottom row shows the six gun attachments: tap one to put it on or take it off the gun in your hands, DROP puts it on the ground.
  * Touches outside the panel go through to the game.
  */
 class BagView(ctx: Context, private val onTap: (String) -> Unit) : View(ctx) {
@@ -24,7 +25,7 @@ class BagView(ctx: Context, private val onTap: (String) -> Unit) : View(ctx) {
     private var oy = 0f
     private var downKey: String? = null
 
-    // the layout is made in a 150 x 100 box and scaled to the screen
+    // the layout is made in a 150 x 122 box and scaled to the screen
     private fun weaponR(i: Int) = RectF(6f + i * 45f, 24f, 6f + i * 45f + 42f, 46f)
     private fun dropR(i: Int): RectF { val w = weaponR(i); return RectF(w.left + 25f, w.top + 15f, w.right - 2f, w.top + 21.5f) }
     private val filled = BooleanArray(3)
@@ -34,6 +35,8 @@ class BagView(ctx: Context, private val onTap: (String) -> Unit) : View(ctx) {
     private val medR = RectF(76f, 79f, 144f, 95f)
     private val grenR = RectF(6f, 79f, 74f, 95f)
     private val closeR = RectF(136f, 3f, 147f, 14f)
+    private fun attR(i: Int) = RectF(6f + i * 23.5f, 103f, 6f + i * 23.5f + 22f, 113.5f)
+    private fun attDropR(i: Int): RectF { val a = attR(i); return RectF(a.left, a.bottom + 0.8f, a.right, a.bottom + 6.8f) }
 
     fun setData(text: String) {
         if (text == raw) return
@@ -49,9 +52,9 @@ class BagView(ctx: Context, private val onTap: (String) -> Unit) : View(ctx) {
     private fun measure() {
         val w = width.toFloat()
         val h = height.toFloat()
-        scale = minOf(w * 0.9f / 150f, h * 0.88f / 100f)
+        scale = minOf(w * 0.9f / 150f, h * 0.88f / 122f)
         ox = (w - 150f * scale) / 2f
-        oy = (h - 100f * scale) / 2f
+        oy = (h - 122f * scale) / 2f
     }
 
     private fun hitKey(x: Float, y: Float): String? {
@@ -62,6 +65,8 @@ class BagView(ctx: Context, private val onTap: (String) -> Unit) : View(ctx) {
         if (gDropR.contains(x, y)) return "dgren"
         if (mDropR.contains(x, y)) return "dmed"
         if (medR.contains(x, y)) return "med"
+        for (i in 0 until 6) if (attDropR(i).contains(x, y)) return "x" + (i + 1)
+        for (i in 0 until 6) if (attR(i).contains(x, y)) return "t" + (i + 1)
         return null
     }
 
@@ -91,7 +96,7 @@ class BagView(ctx: Context, private val onTap: (String) -> Unit) : View(ctx) {
         c.save()
         c.translate(ox, oy)
         c.scale(scale, scale)
-        rect.set(0f, 0f, 150f, 100f)
+        rect.set(0f, 0f, 150f, 122f)
         box(c, rect, 0xEE0E1217.toInt(), 0xFF3A424C.toInt(), 0.6f)
         text(c, "BACKPACK", 6f, 12f, 6.5f, 0xFFFFFFFF.toInt())
 
@@ -187,6 +192,28 @@ class BagView(ctx: Context, private val onTap: (String) -> Unit) : View(ctx) {
         if (medOn) text(c, "TAP TO USE", medR.right - 3f, medR.top + 13.5f, 3.4f, 0xFFD9453A.toInt(), Paint.Align.RIGHT)
         box(c, mDropR, 0xFF3A1E1E.toInt(), 0xFFD9453A.toInt(), 0.4f)
         text(c, "DROP", (mDropR.left + mDropR.right) / 2f, mDropR.bottom - 1.5f, 3.4f, 0xFFFF8A80.toInt(), Paint.Align.CENTER)
+        // the gun attachments: T|kind|short name|1 = on the gun in your hands|how many in the bag|1 = it fits this gun|colour
+        text(c, "ATTACHMENTS (gun in hands)", 6f, 100.5f, 3.6f, 0xFF9AA4B0.toInt())
+        var ti = 0
+        for (r in rows) {
+            if (r[0] != "T" || ti > 5) continue
+            val ar = attR(ti)
+            val on = r.getOrNull(2) == "1"
+            val have = num(r, 3)
+            val fits = r.getOrNull(4) == "1"
+            val col = (0xFF000000.toInt()) or (r.getOrElse(5) { "888888" }.toLongOrNull(16)?.toInt() ?: 0x888888)
+            val usable = on || (have > 0 && fits)
+            box(c, ar, if (on) 0xFF2A2418.toInt() else 0xFF1E252D.toInt(), if (on) 0xFFF5A623.toInt() else if (usable) 0xFF8A96A3.toInt() else 0xFF3A424C.toInt(), if (on) 1f else 0.5f)
+            rect.set(ar.left, ar.top, ar.left + 2.2f, ar.bottom)
+            box(c, rect, col, 0, 0f)
+            text(c, r.getOrElse(1) { "" }, ar.left + 4f, ar.top + 4.6f, 3.8f, if (usable) 0xFFFFFFFF.toInt() else 0xFF6A7580.toInt())
+            val st = if (on) "ON" else if (have > 0) "x$have" else "-"
+            text(c, st, ar.left + 4f, ar.top + 9.2f, 3.6f, if (on) 0xFFF5A623.toInt() else 0xFFDDE3EA.toInt())
+            val dr = attDropR(ti)
+            box(c, dr, 0xFF3A1E1E.toInt(), 0xFFD9453A.toInt(), 0.4f)
+            text(c, "DROP", (dr.left + dr.right) / 2f, dr.bottom - 1.3f, 3.2f, 0xFFFF8A80.toInt(), Paint.Align.CENTER)
+            ti++
+        }
         c.restore()
     }
 
@@ -196,7 +223,7 @@ class BagView(ctx: Context, private val onTap: (String) -> Unit) : View(ctx) {
         val ly = (e.y - oy) / scale
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                if (lx < 0f || ly < 0f || lx > 150f || ly > 100f) return false   // outside the panel: the game gets the touch
+                if (lx < 0f || ly < 0f || lx > 150f || ly > 122f) return false   // outside the panel: the game gets the touch
                 downKey = hitKey(lx, ly)
                 return true
             }

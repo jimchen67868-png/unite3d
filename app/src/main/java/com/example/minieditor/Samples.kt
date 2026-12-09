@@ -5008,6 +5008,7 @@ end
     private val BR_HELI = """-- A helicopter. Walk up and tap DRIVE (pilot) or SEAT (passenger). The pilot: joystick up / down = forward / back, left / right = turn, CLIMB / DESCEND = height.
 -- DRIVABLE-VEHICLE (this word marks every vehicle for the player script: copies and renamed vehicles can be driven)
 SEATS = { { -0.4, -0.55, 0.47 }, { 0.4, -0.55, 0.47 }, { -0.4, 0.55, 0.47 }, { 0.4, 0.55, 0.47 } }
+HELI_CLIMB = 16      -- how fast CLIMB / DESCEND go (m/s): to 300 m in about 20 seconds
 
 function start()
   speed = 0
@@ -5105,7 +5106,7 @@ function update(dt)
   crashT = (crashT or 0) - dt
   local oldHeading = heading
   if flying then
-    vy = vy + (climb * 7 - vy) * math.min(1, dt * 2)
+    vy = vy + (climb * HELI_CLIMB - vy) * math.min(1, dt * 2)      -- CLIMB / DESCEND: the vertical speed in m/s (there is no height limit)
     speed = speed + (fwd * top - speed) * math.min(1, dt * 0.9)
     heading = heading - turn * 70 * dt
   else
