@@ -4156,7 +4156,7 @@ end
 local DMG = 8
 -- the guns and bullets are the same as the player's; these three numbers make the enemies a little weaker than you
 BOT_DMG = 0.45      -- bullet damage compared with the player's gun
-BOT_AIM = 4         -- aim error compared with the player's gun (the player's guns are very exact)
+BOT_AIM = 1         -- all aim errors times this (1 = as set by each soldier's skill below)
 BOT_BLAST = 0.6     -- rocket and grenade damage to the player
 
 -- ===== the weapons of the enemies (the same guns as the player has; damage is per bullet) =====
@@ -4233,6 +4233,22 @@ function setupGuns()
     local w2 = BOTW[sec]
     guns[2] = { key = sec, mag = w2.mag, res = math.floor(w2.mag * 1.5) }
   end
+  -- every soldier has his own aim: some are sharp, most are average, some are bad (they miss whole bursts)
+  local sr = math.random()
+  if sr < 0.2 then
+    aimSkill = 1.5
+    biasAng = 0.006
+  elseif sr < 0.6 then
+    aimSkill = 4
+    biasAng = 0.02
+  else
+    aimSkill = 9
+    biasAng = 0.05
+  end
+  aimBx = 0
+  aimBy = 0
+  aimBz = 0
+  lastMoving = false
   curG = 1
   burstLeft = 0
   swapT = 0
@@ -4566,7 +4582,7 @@ end
 CELL = 6
 
 function addWall(w, door)
-  local e = { x = w.x, y = w.y, z = w.z, hx = w.sx / 2, hy = w.sy / 2, hz = w.sz / 2, door = door }
+  local e = { x = w.x, y = w.y, z = w.z, hx = w.sx / 2, hy = w.sy / 2, hz = w.sz / 2, door = door, stamp = 0 }
   local x0 = math.floor((e.x - e.hx) / CELL)
   local x1 = math.floor((e.x + e.hx) / CELL)
   local z0 = math.floor((e.z - e.hz) / CELL)
@@ -4596,36 +4612,116 @@ function pointInWall(x, y, z)
   return false
 end
 
--- moves a bullet in small steps so it cannot jump through a thin wall; true if it hit one
-function moveBullet(b, dt)
-  local dx, dy, dz = b.vx * dt, b.vy * dt, b.vz * dt
-  local n = math.ceil(math.sqrt(dx * dx + dy * dy + dz * dz) / 0.2)
-  if n < 1 then n = 1 end
-  if n > 150 then n = 150 end
-  local sx, sy, sz = dx / n, dy / n, dz / n
-  local x, y, z = b.x, b.y, b.z
-  for s = 1, n do
-    x = x + sx
-    y = y + sy
-    z = z + sz
-    if pointInWall(x, y, z) then
-      b.x, b.y, b.z = x, y, z
-      return true
+-- ===== exact tests of a line against the wall boxes (a fast bullet or a thin wall can never be jumped over) =====
+stampN = 0
+
+-- where (0 to 1) the line from (x0, y0, z0) along (dx, dy, dz) enters the box of one wall, or nil
+function slabT(w, x0, y0, z0, dx, dy, dz)
+  if w.door ~= nil and w.door.isOpen then return nil end
+  local t0, t1 = 0, 1
+  local lo, hi = w.x - w.hx, w.x + w.hx
+  if dx == 0 then
+    if x0 < lo or x0 > hi then return nil end
+  else
+    local a, b = (lo - x0) / dx, (hi - x0) / dx
+    if a > b then a, b = b, a end
+    if a > t0 then t0 = a end
+    if b < t1 then t1 = b end
+    if t0 > t1 then return nil end
+  end
+  lo, hi = w.y - w.hy, w.y + w.hy
+  if dy == 0 then
+    if y0 < lo or y0 > hi then return nil end
+  else
+    local a, b = (lo - y0) / dy, (hi - y0) / dy
+    if a > b then a, b = b, a end
+    if a > t0 then t0 = a end
+    if b < t1 then t1 = b end
+    if t0 > t1 then return nil end
+  end
+  lo, hi = w.z - w.hz, w.z + w.hz
+  if dz == 0 then
+    if z0 < lo or z0 > hi then return nil end
+  else
+    local a, b = (lo - z0) / dz, (hi - z0) / dz
+    if a > b then a, b = b, a end
+    if a > t0 then t0 = a end
+    if b < t1 then t1 = b end
+    if t0 > t1 then return nil end
+  end
+  return t0
+end
+
+-- the first wall the line from (x0, y0, z0) to (x1, y1, z1) cuts: its t (0 to 1), or nil when the way is free.
+-- It walks the grid cells along the line and tests every wall of those cells once.
+function segWallT(x0, y0, z0, x1, y1, z1)
+  local dx, dy, dz = x1 - x0, y1 - y0, z1 - z0
+  stampN = stampN + 1
+  local cx, cz = math.floor(x0 / CELL), math.floor(z0 / CELL)
+  local ex, ez = math.floor(x1 / CELL), math.floor(z1 / CELL)
+  local stepX, stepZ = 1, 1
+  local tMaxX, tMaxZ, tDX, tDZ = 1e9, 1e9, 1e9, 1e9
+  if dx > 0 then
+    tDX = CELL / dx
+    tMaxX = ((cx + 1) * CELL - x0) / dx
+  elseif dx < 0 then
+    stepX = -1
+    tDX = -CELL / dx
+    tMaxX = (cx * CELL - x0) / dx
+  end
+  if dz > 0 then
+    tDZ = CELL / dz
+    tMaxZ = ((cz + 1) * CELL - z0) / dz
+  elseif dz < 0 then
+    stepZ = -1
+    tDZ = -CELL / dz
+    tMaxZ = (cz * CELL - z0) / dz
+  end
+  local best = nil
+  for guard = 1, 400 do
+    local c = grid[cx * 100003 + cz]
+    if c ~= nil then
+      for i = 1, #c do
+        local w = c[i]
+        if w.stamp ~= stampN then
+          w.stamp = stampN
+          local t = slabT(w, x0, y0, z0, dx, dy, dz)
+          if t ~= nil and (best == nil or t < best) then best = t end
+        end
+      end
+    end
+    local tExit = tMaxX
+    if tMaxZ < tExit then tExit = tMaxZ end
+    if best ~= nil and best <= tExit then break end
+    if cx == ex and cz == ez then break end
+    if tMaxX < tMaxZ then
+      cx = cx + stepX
+      tMaxX = tMaxX + tDX
+    else
+      cz = cz + stepZ
+      tMaxZ = tMaxZ + tDZ
     end
   end
-  b.x, b.y, b.z = x, y, z
+  return best
+end
+
+-- moves a bullet along its path; true (and it stops at the wall) when it hit a wall on the way
+function moveBullet(b, dt)
+  local x0, y0, z0 = b.x, b.y, b.z
+  local dx, dy, dz = b.vx * dt, b.vy * dt, b.vz * dt
+  local t = segWallT(x0, y0, z0, x0 + dx, y0 + dy, z0 + dz)
+  if t ~= nil then
+    b.x, b.y, b.z = x0 + dx * t, y0 + dy * t, z0 + dz * t
+    return true
+  end
+  b.x, b.y, b.z = x0 + dx, y0 + dy, z0 + dz
   return false
 end
 
--- true when no wall is between the two points
+-- true when no wall is between the two points (the first and last bit of the line are left out: the ends may touch a wall)
 function lineClear(x0, y0, z0, x1, y1, z1)
   local dx, dy, dz = x1 - x0, y1 - y0, z1 - z0
-  local n = math.ceil(math.sqrt(dx * dx + dy * dy + dz * dz) / 0.4)
-  for s = 1, n - 1 do
-    local t = s / n
-    if pointInWall(x0 + dx * t, y0 + dy * t, z0 + dz * t) then return false end
-  end
-  return true
+  return segWallT(x0 + dx * 0.03, y0 + dy * 0.03, z0 + dz * 0.03, x1 - dx * 0.03, y1 - dy * 0.03, z1 - dz * 0.03) == nil
 end
 
 function pickTarget()
@@ -4684,12 +4780,13 @@ function botFire(g, w, dx, dz, d)
     launchRocket(fx0, fy0, fz0, ox, oy, oz)
     return
   end
-  local sp = w.spread * BOT_AIM
+  local sp = w.spread * aimSkill * BOT_AIM
   if g == guns[1] then sp = sp * spreadMul end
+  if lastMoving then sp = sp * 1.5 end      -- worse aim while he is moving
   for p = 1, w.pellets do
-    local ux = fx0 + (math.random() - 0.5) * 2 * sp
-    local uy = fy0 + (math.random() - 0.5) * 2 * sp
-    local uz = fz0 + (math.random() - 0.5) * 2 * sp
+    local ux = fx0 + aimBx + (math.random() - 0.5) * 2 * sp
+    local uy = fy0 + aimBy + (math.random() - 0.5) * 2 * sp
+    local uz = fz0 + aimBz + (math.random() - 0.5) * 2 * sp
     local ul = math.sqrt(ux * ux + uy * uy + uz * uz)
     ux, uy, uz = ux / ul, uy / ul, uz / ul
     local ok, b = pcall(spawn, "cube", ox, oy, oz)
@@ -4719,6 +4816,10 @@ function botFire(g, w, dx, dz, d)
       bullets[#bullets + 1] = b
     end
   end
+  -- the aim gets a little better with each shot of the burst
+  aimBx = aimBx * 0.88
+  aimBy = aimBy * 0.88
+  aimBz = aimBz * 0.88
 end
 
 -- the rocket launcher: the same rocket as the player's (speeds up from 35 to 95 m/s, smoke and flame behind it), with a back blast
@@ -5119,7 +5220,14 @@ function update(dt)
       if canShoot then
         local shots = 0
         while fireT <= 0 and shots < 3 and g.mag > 0 do
-          if burstLeft <= 0 then burstLeft = math.random(w.b1, w.b2) end
+          if burstLeft <= 0 then
+            burstLeft = math.random(w.b1, w.b2)
+            -- a new burst starts with a new aim error: the same for the whole burst, so a bad shot misses all its bullets
+            local ba = biasAng * BOT_AIM
+            aimBx = (math.random() - 0.5) * 2 * ba
+            aimBy = (math.random() - 0.5) * 2 * ba * 0.6
+            aimBz = (math.random() - 0.5) * 2 * ba
+          end
           botFire(g, w, dx, dz, d)
           g.mag = g.mag - 1
           burstLeft = burstLeft - 1
@@ -5167,6 +5275,7 @@ function update(dt)
     self.vy = 0
   end
   local moving = (mx ~= 0 or mz ~= 0)
+  lastMoving = moving
   local leanTo = 0
   if swimming then
     -- front crawl, lying flat on the water
