@@ -4156,7 +4156,8 @@ end
 local DMG = 8
 -- the guns and bullets are the same as the player's; these three numbers make the enemies a little weaker than you
 BOT_DMG = 0.45      -- bullet damage compared with the player's gun
-BOT_AIM = 1         -- all aim errors times this (1 = as set by each soldier's skill below)
+BOT_ACC_MIN = 0.05  -- the worst soldier hits 5 of 100 shots
+BOT_ACC_MAX = 0.50  -- the best soldier hits 50 of 100 shots
 BOT_BLAST = 0.6     -- rocket and grenade damage to the player
 
 -- ===== the weapons of the enemies (the same guns as the player has; damage is per bullet) =====
@@ -4219,7 +4220,12 @@ function setupGuns()
   guns = { g1 }
   local m = math.min(magSize(g1), total)
   g1.mag = m
-  g1.res = total - m
+  -- spare ammo like a player has in the bag: at least 3 more magazines (one more rocket)
+  local extra = total - m
+  local want = math.min(w.mag * 3, 120)
+  if w.rocket then want = 1 end
+  if extra < want then extra = want end
+  g1.res = extra
   local sec = nil
   local r = math.random()
   if key == "rocket" then
@@ -4231,20 +4237,12 @@ function setupGuns()
   end
   if sec ~= nil then
     local w2 = BOTW[sec]
-    guns[2] = { key = sec, mag = w2.mag, res = math.floor(w2.mag * 1.5) }
+    guns[2] = { key = sec, mag = w2.mag, res = math.min(w2.mag * 3, 120) }
   end
-  -- every soldier has his own aim: some are sharp, most are average, some are bad (they miss whole bursts)
-  local sr = math.random()
-  if sr < 0.2 then
-    aimSkill = 1.5
-    biasAng = 0.006
-  elseif sr < 0.6 then
-    aimSkill = 4
-    biasAng = 0.02
-  else
-    aimSkill = 9
-    biasAng = 0.05
-  end
+  -- every soldier has his own accuracy: the part of his shots that go at the player (the others fly past him)
+  accuracy = BOT_ACC_MIN + math.random() * (BOT_ACC_MAX - BOT_ACC_MIN)
+  aimSkill = 1
+  biasAng = 0
   aimBx = 0
   aimBy = 0
   aimBz = 0
@@ -4339,7 +4337,7 @@ function gunLogic(dt, d)
       g.mag = g.mag + take
       g.res = g.res - take
       burstLeft = 0
-      playSound("reload", 0.4, 1.0)
+      playSound("reload", 0.3, 1.0)
     end
     return
   end
@@ -4353,7 +4351,7 @@ function gunLogic(dt, d)
         switchGun(o)
       else
         reloadT = BOTW[g.key].reload
-        playSound("reload", 0.4, 1.2)
+        playSound("reload", math.max(0.15, 0.8 - d / 60), 1.2)
       end
     elseif o ~= nil and guns[o].mag + guns[o].res > 0 then
       switchGun(o)
@@ -4769,6 +4767,15 @@ end
 -- one shot (or a shotgun blast, or a rocket) from the gun in his hands: the same bullet, flash and sound as the player's gun
 function botFire(g, w, dx, dz, d)
   local dy = (player.y + 0.1) - (self.y + 0.4)
+  if math.random() >= accuracy then
+    -- this shot misses: it flies past the player, 1 to 3.5 m to the side and a little up or down
+    local side = 1.0 + math.random() * 2.5
+    if math.random() < 0.5 then side = -side end
+    local ndx = dx + (-dz / d) * side
+    dz = dz + (dx / d) * side
+    dx = ndx
+    dy = dy + (math.random() - 0.5) * 1.6
+  end
   local l = math.sqrt(dx * dx + dy * dy + dz * dz) + 0.001
   local fx0, fy0, fz0 = dx / l, dy / l, dz / l
   local ox, oy, oz = self.x + fx0 * 1.2, self.y + 0.4 + fy0 * 1.2, self.z + fz0 * 1.2
@@ -4780,9 +4787,8 @@ function botFire(g, w, dx, dz, d)
     launchRocket(fx0, fy0, fz0, ox, oy, oz)
     return
   end
-  local sp = w.spread * aimSkill * BOT_AIM
+  local sp = w.spread
   if g == guns[1] then sp = sp * spreadMul end
-  if lastMoving then sp = sp * 1.5 end      -- worse aim while he is moving
   for p = 1, w.pellets do
     local ux = fx0 + aimBx + (math.random() - 0.5) * 2 * sp
     local uy = fy0 + aimBy + (math.random() - 0.5) * 2 * sp
@@ -5198,7 +5204,7 @@ function update(dt)
     self.ry = math.deg(math.atan2(-mx, -mz))
   elseif (not player.dead) and d < fightR and hasAmmo() then
     -- fight: keep the distance of the gun in his hands, strafe, shoot in bursts
-    aiming = not swimming
+    aiming = (not swimming) and reloadT <= 0 and swapT <= 0      -- the gun comes down while he reloads or changes the gun
     self.ry = math.deg(math.atan2(-dx, -dz))
     if d > w.hi then
       mx, mz = dx / d, dz / d
@@ -5223,7 +5229,7 @@ function update(dt)
           if burstLeft <= 0 then
             burstLeft = math.random(w.b1, w.b2)
             -- a new burst starts with a new aim error: the same for the whole burst, so a bad shot misses all its bullets
-            local ba = biasAng * BOT_AIM
+            local ba = biasAng
             aimBx = (math.random() - 0.5) * 2 * ba
             aimBy = (math.random() - 0.5) * 2 * ba * 0.6
             aimBz = (math.random() - 0.5) * 2 * ba
