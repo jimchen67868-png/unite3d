@@ -4133,6 +4133,200 @@ end
 -- ENEMY-SOLDIER (this word marks every enemy for the other scripts: copies and renamed enemies are found by it)
 local DMG = 8
 
+-- ===== the weapons of the enemies (the same guns as the player has; damage is per bullet) =====
+-- mag = magazine, rate = seconds between shots in a burst, b1..b2 = shots per burst, p1..p2 = pause between bursts,
+-- spread = aim error (times the distance), lo..hi = the distance he likes to keep, engage = longest shot,
+-- near / far / minD = full damage up to near, then less and less down to minD at far
+BOTW = {
+  rifle   = { mag = 30,  dmg = 7,  pellets = 1, rate = 0.14, b1 = 3, b2 = 5,  p1 = 0.9, p2 = 1.6, spread = 0.055, speed = 95,  reload = 2.2, lo = 12, hi = 22, engage = 36, near = 50,  far = 300, minD = 0.55, amm = "a556", vol = 0.8,  pitch = 1.0,  len = 1.0,  th = 1.0 },
+  akm     = { mag = 30,  dmg = 9,  pellets = 1, rate = 0.15, b1 = 3, b2 = 4,  p1 = 1.0, p2 = 1.7, spread = 0.065, speed = 90,  reload = 2.6, lo = 12, hi = 22, engage = 36, near = 55,  far = 320, minD = 0.55, amm = "a762", vol = 0.9,  pitch = 0.85, len = 1.0,  th = 1.05 },
+  smg     = { mag = 25,  dmg = 5,  pellets = 1, rate = 0.09, b1 = 4, b2 = 6,  p1 = 0.8, p2 = 1.4, spread = 0.085, speed = 75,  reload = 1.8, lo = 6,  hi = 14, engage = 26, near = 25,  far = 120, minD = 0.4,  amm = "a9",   vol = 0.65, pitch = 1.25, len = 0.75, th = 0.9,  short = true },
+  uzi     = { mag = 25,  dmg = 4,  pellets = 1, rate = 0.06, b1 = 5, b2 = 8,  p1 = 0.8, p2 = 1.3, spread = 0.10,  speed = 70,  reload = 1.7, lo = 5,  hi = 11, engage = 22, near = 20,  far = 100, minD = 0.4,  amm = "a9",   vol = 0.6,  pitch = 1.35, len = 0.65, th = 0.85, short = true },
+  pistol  = { mag = 12,  dmg = 10, pellets = 1, rate = 0.25, b1 = 1, b2 = 2,  p1 = 0.7, p2 = 1.2, spread = 0.06,  speed = 80,  reload = 1.4, lo = 7,  hi = 16, engage = 28, near = 20,  far = 100, minD = 0.4,  amm = "a9",   vol = 0.6,  pitch = 1.45, len = 0.5,  th = 0.8,  short = true },
+  shotgun = { mag = 5,   dmg = 5,  pellets = 6, rate = 0.85, b1 = 1, b2 = 1,  p1 = 1.0, p2 = 1.5, spread = 0.09,  speed = 75,  reload = 2.7, lo = 3,  hi = 8,  engage = 15, near = 8,   far = 50,  minD = 0.15, amm = "g12",  vol = 1.0,  pitch = 0.6,  len = 0.95, th = 1.3 },
+  s686    = { mag = 2,   dmg = 6,  pellets = 6, rate = 0.25, b1 = 2, b2 = 2,  p1 = 1.5, p2 = 2.2, spread = 0.085, speed = 75,  reload = 2.4, lo = 3,  hi = 8,  engage = 14, near = 8,   far = 50,  minD = 0.15, amm = "g12",  vol = 1.0,  pitch = 0.55, len = 0.9,  th = 1.2 },
+  sks     = { mag = 10,  dmg = 16, pellets = 1, rate = 0.25, b1 = 1, b2 = 2,  p1 = 1.0, p2 = 1.5, spread = 0.035, speed = 130, reload = 2.8, lo = 16, hi = 28, engage = 45, near = 120, far = 500, minD = 0.7,  amm = "a762", vol = 0.95, pitch = 0.7,  len = 1.15, th = 0.9 },
+  sniper  = { mag = 5,   dmg = 30, pellets = 1, rate = 1.5,  b1 = 1, b2 = 1,  p1 = 1.8, p2 = 2.6, spread = 0.02,  speed = 170, reload = 3.2, lo = 26, hi = 42, engage = 55, near = 200, far = 750, minD = 0.85, amm = "a762", vol = 1.0,  pitch = 0.5,  len = 1.35, th = 0.9 },
+  lmg     = { mag = 100, dmg = 6,  pellets = 1, rate = 0.08, b1 = 8, b2 = 14, p1 = 1.2, p2 = 2.0, spread = 0.10,  speed = 85,  reload = 5.5, lo = 12, hi = 24, engage = 38, near = 55,  far = 330, minD = 0.55, amm = "a556", vol = 0.95, pitch = 0.9,  len = 1.15, th = 1.25 },
+  rocket  = { mag = 1,   dmg = 0,  pellets = 1, rate = 1.0,  b1 = 1, b2 = 1,  p1 = 3.0, p2 = 4.5, spread = 0.02,  speed = 26,  reload = 3.2, lo = 16, hi = 30, engage = 42, near = 200, far = 500, minD = 1,    amm = "aRkt", vol = 1.0,  pitch = 0.45, len = 1.15, th = 1.7, rocket = true }
+}
+-- which parts of the gun show for each weapon (receiver gun, handguard g2, barrel g3, stock g4, magazine g5, grip g6, sight g7)
+BGUNSHOW = {
+  rifle   = { g2 = 1, g3 = 1, g4 = 1, g5 = 1, g6 = 1, g7 = 1 },
+  smg     = { g5 = 1, g6 = 1 },
+  pistol  = { g6 = 1 },
+  shotgun = { g2 = 1, g3 = 1, g4 = 1, g6 = 1 },
+  sniper  = { g2 = 1, g3 = 1, g4 = 1, g5 = 1, g6 = 1, g7 = 1 },
+  rocket  = { g2 = 1, g3 = 1, g6 = 1 },
+  akm     = { g2 = 1, g3 = 1, g4 = 1, g5 = 1, g6 = 1 },
+  sks     = { g2 = 1, g3 = 1, g4 = 1, g6 = 1 },
+  uzi     = { g5 = 1, g6 = 1 },
+  lmg     = { g2 = 1, g3 = 1, g4 = 1, g5 = 1, g6 = 1 },
+  s686    = { g2 = 1, g3 = 1, g4 = 1, g6 = 1 }
+}
+guns = {}
+curG = 1
+attK = 0
+spreadMul = 1
+suppOn = false
+nades = {}
+fx = {}
+GB = nil
+
+function magSize(g)
+  local m = BOTW[g.key].mag
+  if g == guns[1] and attK == 5 then m = math.floor(m * 1.5) end
+  return m
+end
+
+-- the main gun is the one he drops; many soldiers also carry a pistol or a second gun
+function setupGuns()
+  local key = loot.weapon
+  local w = BOTW[key]
+  attK = loot.att or 0
+  spreadMul = 1
+  if (attK >= 1 and attK <= 3) or attK == 6 then spreadMul = 0.88 end
+  suppOn = (attK == 4)
+  local total = loot[w.amm]
+  if total == nil or total <= 0 then total = w.mag end
+  local g1 = { key = key, mag = 0, res = 0 }
+  guns = { g1 }
+  local m = math.min(magSize(g1), total)
+  g1.mag = m
+  g1.res = total - m
+  local sec = nil
+  local r = math.random()
+  if key == "rocket" then
+    if r < 0.5 then sec = "akm" else sec = "smg" end
+  elseif key == "sniper" or key == "shotgun" or key == "s686" or key == "lmg" or key == "sks" then
+    if r < 0.7 then sec = "pistol" end
+  elseif key == "rifle" or key == "akm" then
+    if r < 0.3 then sec = "pistol" end
+  end
+  if sec ~= nil then
+    local w2 = BOTW[sec]
+    guns[2] = { key = sec, mag = w2.mag, res = math.floor(w2.mag * 1.5) }
+  end
+  curG = 1
+  burstLeft = 0
+  swapT = 0
+  reloadT = 0
+  decideT = 1
+  nadeT = 4 + math.random() * 6
+  ng = loot.gren or 0
+  showGun()
+end
+
+-- the gun in his hands: its length, thickness and parts; the attachments of the main gun
+function showGun()
+  if P == nil or P.gun == nil then return end
+  local g = guns[curG]
+  local key = g.key
+  local w = BOTW[key]
+  if GB == nil then
+    GB = {}
+    for _, nm in ipairs({ "gun", "g3", "g5", "g7" }) do
+      local o = P[nm]
+      if o ~= nil then GB[nm] = { o.sx, o.sy, o.sz, o.r, o.g, o.b } end
+    end
+  end
+  P.gun.sx = GB.gun[1] * w.th
+  P.gun.sy = GB.gun[2] * w.th
+  P.gun.sz = GB.gun[3] * w.len
+  P.gun.opacity = 1
+  local show = BGUNSHOW[key] or BGUNSHOW.rifle
+  for _, nm in ipairs({ "g2", "g3", "g4", "g5", "g6", "g7" }) do
+    local o = P[nm]
+    if o ~= nil then
+      if show[nm] == 1 then o.opacity = 1 else o.opacity = 0 end
+    end
+  end
+  if GB.g3 ~= nil then P.g3.sx = GB.g3[1]; P.g3.sy = GB.g3[2]; P.g3.sz = GB.g3[3] end
+  if GB.g5 ~= nil then P.g5.sx = GB.g5[1]; P.g5.sy = GB.g5[2]; P.g5.sz = GB.g5[3] end
+  if GB.g7 ~= nil then P.g7.sx = GB.g7[1]; P.g7.sy = GB.g7[2]; P.g7.sz = GB.g7[3]; P.g7.r = GB.g7[4]; P.g7.g = GB.g7[5]; P.g7.b = GB.g7[6] end
+  if g == guns[1] and not w.short and not w.rocket then
+    if attK == 4 and GB.g3 ~= nil then
+      P.g3.sx = 0.055; P.g3.sy = 0.055; P.g3.sz = GB.g3[3] * 1.8
+    end
+    if attK == 5 and GB.g5 ~= nil then P.g5.sy = GB.g5[2] * 1.5 end
+    if attK >= 1 and attK <= 3 and GB.g7 ~= nil then
+      P.g7.opacity = 1
+      P.g7.sx = 0.05; P.g7.sy = 0.065; P.g7.sz = 0.1 + 0.08 * attK
+      P.g7.r = 0.1; P.g7.g = 0.35; P.g7.b = 0.4
+    end
+  end
+end
+
+function hasAmmo()
+  for i = 1, #guns do
+    if guns[i].mag + guns[i].res > 0 then return true end
+  end
+  return false
+end
+
+function otherGun()
+  if #guns < 2 then return nil end
+  return 3 - curG
+end
+
+function switchGun(k)
+  curG = k
+  swapT = 0.7
+  burstLeft = 0
+  fireT = 0.4
+  showGun()
+  playSound("reload", 0.3, 1.5)
+end
+
+-- how well a gun fits the distance to the player (smaller is better)
+function gunFit(g, d)
+  local w = BOTW[g.key]
+  local s = math.abs(d - (w.lo + w.hi) / 2)
+  if d > w.engage then s = s + 30 end
+  return s
+end
+
+-- reload, swap to the other gun when the magazine is empty, pick the gun that fits the distance
+function gunLogic(dt, d)
+  if swapT > 0 then swapT = swapT - dt end
+  if reloadT > 0 then
+    reloadT = reloadT - dt
+    if reloadT <= 0 then
+      local g = guns[curG]
+      local take = math.min(magSize(g) - g.mag, g.res)
+      g.mag = g.mag + take
+      g.res = g.res - take
+      burstLeft = 0
+      playSound("reload", 0.4, 1.0)
+    end
+    return
+  end
+  if swapT > 0 then return end
+  local g = guns[curG]
+  local o = otherGun()
+  if g.mag <= 0 then
+    if g.res > 0 then
+      -- empty: a loaded second gun is quicker than a reload when the player is close
+      if o ~= nil and guns[o].mag > 0 and d < 18 then
+        switchGun(o)
+      else
+        reloadT = BOTW[g.key].reload
+        playSound("reload", 0.4, 1.2)
+      end
+    elseif o ~= nil and guns[o].mag + guns[o].res > 0 then
+      switchGun(o)
+    end
+    return
+  end
+  decideT = decideT - dt
+  if decideT <= 0 then
+    decideT = 1.0 + math.random() * 0.8
+    if o ~= nil and guns[o].mag > 0 and gunFit(guns[o], d) < gunFit(g, d) - 4 then
+      switchGun(o)
+    end
+  end
+end
+
 function start()
   self.hp = 60
   self.dead = false
@@ -4201,6 +4395,10 @@ function start()
   findParts()
   deadT = -1
   swimming = false
+  nades = {}
+  fx = {}
+  burstLeft = 0
+  setupGuns()
 end
 
 -- ===== the person: find the parts (they follow this body) and swing the arms and legs =====
@@ -4271,7 +4469,15 @@ function fallPose(t, groundY)
   setTilt(0, false)
 end
 
+function busy()
+  return #nades > 0 or #fx > 0
+end
+
 function removeBody()
+  for i = 1, #fx do destroy(fx[i].o) end
+  fx = {}
+  for i = 1, #nades do destroy(nades[i]) end
+  nades = {}
   if crate ~= nil then
     destroy(crate)
     crate = nil
@@ -4369,7 +4575,7 @@ function moveBullet(b, dt)
   local dx, dy, dz = b.vx * dt, b.vy * dt, b.vz * dt
   local n = math.ceil(math.sqrt(dx * dx + dy * dy + dz * dz) / 0.2)
   if n < 1 then n = 1 end
-  if n > 40 then n = 40 end
+  if n > 80 then n = 80 end
   local sx, sy, sz = dx / n, dy / n, dz / n
   local x, y, z = b.x, b.y, b.z
   for s = 1, n do
@@ -4438,29 +4644,191 @@ function zoneMul(h, lat)
   return 0.9, "stomach"
 end
 
-function botShoot(dx, dz, d)
-  playSound("shot", math.max(0.1, 0.55 - d / 70), 0.8)
-  local ex = (math.random() - 0.5) * d * 0.12
-  local ez = (math.random() - 0.5) * d * 0.12
-  local ey = (math.random() - 0.5) * d * 0.06
-  local ddx, ddy, ddz = dx + ex, (player.y - self.y) + ey, dz + ez
-  local l = math.sqrt(ddx * ddx + ddy * ddy + ddz * ddz) + 0.001
-  local ok, b = pcall(spawn, "sphere", self.x + ddx / l * 1.2, self.y + 0.4 + ddy / l * 1.2, self.z + ddz / l * 1.2)
+-- one shot (or a shotgun blast, or a rocket) from the gun in his hands
+function botFire(g, w, dx, dz, d)
+  local vol = math.max(0.1, w.vol * 0.6 - d / 80)
+  if suppOn and g == guns[1] then vol = vol * 0.35 end
+  if w.rocket then playSound("boom", 0.7, 1.6) else playSound("shot", vol, w.pitch) end
+  local sp = w.spread
+  if g == guns[1] then sp = sp * spreadMul end
+  for p = 1, (w.pellets or 1) do
+    local ex = (math.random() - 0.5) * 2 * sp * d
+    local ez = (math.random() - 0.5) * 2 * sp * d
+    local ey = (math.random() - 0.5) * sp * d
+    local ddx, ddy, ddz = dx + ex, (player.y - self.y) + ey, dz + ez
+    local l = math.sqrt(ddx * ddx + ddy * ddy + ddz * ddz) + 0.001
+    local ok, b = pcall(spawn, "sphere", self.x + ddx / l * 1.2, self.y + 0.4 + ddy / l * 1.2, self.z + ddz / l * 1.2)
+    if not ok then return end
+    local sz = 0.2
+    if (w.pellets or 1) > 1 then sz = 0.12 end
+    b.r = 1
+    b.g = 0.35
+    b.b = 0.15
+    b.emit = 1
+    if w.rocket then
+      sz = 0.35
+      b.r = 0.5
+      b.g = 0.55
+      b.b = 0.4
+      b.emit = 0.6
+      b.rocket = true
+      b.spd = w.speed
+      b.dx = ddx / l
+      b.dy = ddy / l
+      b.dz = ddz / l
+      b.trailT = 0
+      b.life = 6
+    else
+      b.life = (w.engage + 14) / w.speed
+    end
+    b.sx = sz
+    b.sy = sz
+    b.sz = sz
+    b.vx = ddx / l * w.speed
+    b.vy = ddy / l * w.speed
+    b.vz = ddz / l * w.speed
+    b.dmg = w.dmg
+    b.near = w.near
+    b.far = w.far
+    b.minD = w.minD
+    b.o0x = b.x
+    b.o0z = b.z
+    bullets[#bullets + 1] = b
+  end
+end
+
+-- ===== flashes and smoke (small spheres that grow and fade), rockets and grenades =====
+function addFx(x, y, z, s0, s1, dur, r, g, b, emit)
+  local ok, o = pcall(spawn, "sphere", x, y, z)
   if not ok then return end
-  b.sx = 0.2
-  b.sy = 0.2
-  b.sz = 0.2
-  b.r = 1
-  b.g = 0.35
-  b.b = 0.15
-  b.emit = 1
-  b.vx = ddx / l * 45
-  b.vy = ddy / l * 45
-  b.vz = ddz / l * 45
-  b.life = 1.6
-  b.o0x = b.x
-  b.o0z = b.z
-  bullets[#bullets + 1] = b
+  o.sx = s0
+  o.sy = s0
+  o.sz = s0
+  o.r = r
+  o.g = g
+  o.b = b
+  o.emit = emit
+  o.shadow = false
+  o.collider = 0
+  fx[#fx + 1] = { o = o, t = 0, dur = dur, s0 = s0, s1 = s1 }
+end
+
+function updateFx(dt)
+  for i = #fx, 1, -1 do
+    local f = fx[i]
+    f.t = f.t + dt
+    local k = f.t / f.dur
+    if k >= 1 then
+      destroy(f.o)
+      table.remove(fx, i)
+    else
+      local s = f.s0 + (f.s1 - f.s0) * k
+      f.o.sx = s
+      f.o.sy = s
+      f.o.sz = s
+      f.o.opacity = 1 - k
+    end
+  end
+end
+
+function loadCars()
+  if botCars == nil then
+    botCars = {}
+    if findAll ~= nil then botCars = findAll("DRIVABLE" .. "-VEHICLE") end
+  end
+end
+
+-- a blast (rocket or grenade): hurts the player and the vehicles near it, less and less with the distance
+function botExplode(x, y, z, R, dmgP, dmgV)
+  playSound("boom", 1, 0.9 + math.random() * 0.2)
+  addFx(x, y, z, 0.6, R * 1.5, 0.45, 1, 0.55, 0.12, 1)
+  addFx(x, y + 0.5, z, 1.0, R * 2.2, 1.3, 0.35, 0.33, 0.32, 0)
+  if not player.dead and (player.diveDepth or 0) < 0.8 then
+    local ddx, ddy, ddz = player.x - x, (player.y + 0.2) - y, player.z - z
+    local dd = math.sqrt(ddx * ddx + ddy * ddy + ddz * ddz)
+    if dd < R then
+      local fall = 1
+      if dd > 1.5 then fall = 1 - (dd - 1.5) / (R - 1.5) end
+      if fall > 0 and (dd < 3 or lineClear(x, y, z, player.x, player.y + 0.4, player.z)) then
+        player.hp = player.hp - dmgP * fall
+      end
+    end
+  end
+  loadCars()
+  for i = 1, #botCars do
+    local c = botCars[i]
+    if c ~= nil and not c.wrecked then
+      local ddx, ddy, ddz = c.x - x, c.y - y, c.z - z
+      local dd = math.max(0, math.sqrt(ddx * ddx + ddy * ddy + ddz * ddz) - 1.8)
+      if dd < R then
+        local fall = 1
+        if dd > 2.5 then fall = 1 - (dd - 2.5) / (R - 2.5) end
+        local dm = dmgV * fall
+        if c.kind == "tank" then dm = dm * 0.5 end
+        c.pendDmg = (c.pendDmg or 0) + dm
+        if player.car ~= nil and player.car == c.name and not player.dead then
+          player.hp = player.hp - dmgP * fall * 0.5
+        end
+      end
+    end
+  end
+end
+
+-- a frag grenade: a lob that lands near the player, bounces and goes off after 2.6 s
+function tryNade(d, dx, dz)
+  if ng <= 0 or nadeT > 0 or swimming then return end
+  if d < 10 or d > 26 then return end
+  if not lineClear(self.x, self.y + 1.2, self.z, player.x, player.y + 1.2, player.z) then return end
+  local ok, o = pcall(spawn, "sphere", self.x, self.y + 1.1, self.z)
+  if not ok then return end
+  o.sx = 0.22
+  o.sy = 0.22
+  o.sz = 0.22
+  o.r = 0.22
+  o.g = 0.4
+  o.b = 0.16
+  o.emit = 0.2
+  o.shadow = false
+  o.collider = 0
+  local T = 1.0 + d / 35
+  o.vx = dx / T
+  o.vz = dz / T
+  o.vy = ((player.y + 0.2) - (self.y + 1.1) + 0.5 * world.gravity * T * T) / T
+  o.fuse = 2.6
+  nades[#nades + 1] = o
+  ng = ng - 1
+  nadeT = 7 + math.random() * 6
+  playSound("reload", 0.5, 0.9)
+end
+
+function updateNades(dt)
+  for i = #nades, 1, -1 do
+    local o = nades[i]
+    o.fuse = o.fuse - dt
+    o.vy = o.vy - world.gravity * dt
+    local nx, ny, nz = o.x + o.vx * dt, o.y + o.vy * dt, o.z + o.vz * dt
+    if pointInWall(nx, ny, nz) then
+      o.vx = -o.vx * 0.3
+      o.vz = -o.vz * 0.3
+      nx = o.x
+      nz = o.z
+    end
+    local gh = groundHeight(nx, nz) + 0.15
+    if ny < gh then
+      ny = gh
+      if o.vy < 0 then o.vy = -o.vy * 0.3 end
+      o.vx = o.vx * 0.6
+      o.vz = o.vz * 0.6
+    end
+    o.x = nx
+    o.y = ny
+    o.z = nz
+    if o.fuse <= 0 then
+      botExplode(o.x, o.y + 0.2, o.z, 6.5, 50, 160)
+      destroy(o)
+      table.remove(nades, i)
+    end
+  end
 end
 
 -- ===== the bullets of the enemies also hit vehicles; if the player sits in the vehicle he is hit too =====
@@ -4490,10 +4858,7 @@ end
 -- the path of one enemy bullet this frame against the vehicles; true when it hit one.
 -- The vehicle takes the damage (the player script applies it), and the player sitting in it is hit too.
 function botBulletVsVehicles(b, ox, oy, oz)
-  if botCars == nil then
-    botCars = {}
-    if findAll ~= nil then botCars = findAll("DRIVABLE" .. "-VEHICLE") end
-  end
+  loadCars()
   local ex, ey, ez = b.x - ox, b.y - oy, b.z - oz
   local len = math.sqrt(ex * ex + ey * ey + ez * ez)
   if len < 0.001 then return false end
@@ -4510,13 +4875,15 @@ function botBulletVsVehicles(b, ox, oy, oz)
         for s = 1, steps do
           local t = s / steps
           if botVehLocal(c, k, ox + ex * t, oy + ey * t, oz + ez * t) then
-            if not c.wrecked then
-              local dmg = DMG * 0.75
-              if k == "tank" then dmg = dmg * 0.5 end
-              c.pendDmg = (c.pendDmg or 0) + dmg
-            end
-            if player.car ~= nil and player.car == c.name and not player.dead then
-              player.hp = player.hp - DMG * 0.6
+            if not b.rocket then
+              if not c.wrecked then
+                local dmg = (b.dmg or DMG) * 0.75
+                if k == "tank" then dmg = dmg * 0.5 end
+                c.pendDmg = (c.pendDmg or 0) + dmg
+              end
+              if player.car ~= nil and player.car == c.name and not player.dead then
+                player.hp = player.hp - (b.dmg or DMG) * 0.6
+              end
             end
             return true
           end
@@ -4530,6 +4897,18 @@ end
 function updateBullets(dt)
   for i = #bullets, 1, -1 do
     local b = bullets[i]
+    if b.rocket then
+      -- a rocket speeds up (26 to 60 m/s) and leaves a trail of smoke
+      b.spd = math.min(60, b.spd + 45 * dt)
+      b.vx = b.dx * b.spd
+      b.vy = b.dy * b.spd
+      b.vz = b.dz * b.spd
+      b.trailT = b.trailT - dt
+      if b.trailT <= 0 then
+        b.trailT = 0.1
+        addFx(b.x - b.dx * 0.6, b.y - b.dy * 0.6, b.z - b.dz * 0.6, 0.25, 0.9, 0.5, 0.6, 0.6, 0.6, 0)
+      end
+    end
     local ox, oy, oz = b.x, b.y, b.z
     local hit = moveBullet(b, dt)
     b.life = b.life - dt
@@ -4542,16 +4921,23 @@ function updateBullets(dt)
       local dx, dz = player.x - (ox + ex * t), player.z - (oz + ez * t)
       local dy = player.y - (oy + (b.y - oy) * t)
       if dx * dx + dz * dz < 0.8 and math.abs(dy) < 1.1 and (player.diveDepth or 0) < 0.8 then
-        local mul = zoneMul((oy + (b.y - oy) * t) - player.y, math.sqrt(dx * dx + dz * dz))
-        local fx0, fz0 = b.x - (b.o0x or b.x), b.z - (b.o0z or b.z)
-        local fd = math.sqrt(fx0 * fx0 + fz0 * fz0)
-        local fall = 1
-        if fd > 25 then fall = math.max(0.4, 1 - (fd - 25) / 100) end
-        player.hp = player.hp - DMG * mul * fall
+        if not b.rocket then
+          local mul = zoneMul((oy + (b.y - oy) * t) - player.y, math.sqrt(dx * dx + dz * dz))
+          local fx0, fz0 = b.x - (b.o0x or b.x), b.z - (b.o0z or b.z)
+          local fd = math.sqrt(fx0 * fx0 + fz0 * fz0)
+          local fall = 1
+          local nr = b.near or 25
+          if fd > nr then
+            local fr = b.far or 125
+            fall = math.max(b.minD or 0.4, 1 - (fd - nr) / (fr - nr) * (1 - (b.minD or 0.4)))
+          end
+          player.hp = player.hp - (b.dmg or DMG) * mul * fall
+        end
         gone = true
       end
     end
     if gone then
+      if b.rocket then botExplode(b.x, b.y, b.z, 6, 70, 350) end
       destroy(b)
       table.remove(bullets, i)
     end
@@ -4559,6 +4945,8 @@ function updateBullets(dt)
 end
 
 function update(dt)
+  updateFx(dt)
+  updateNades(dt)
   if self.hp <= 0 or self.dead then
     if deadT < 0 then
       deadT = 0
@@ -4572,7 +4960,7 @@ function update(dt)
     deadT = deadT + dt
     fallPose(deadT, deadG)
     updateCrate(dt)
-    if looted and deadT > lootT + 2 then removeBody() end
+    if looted and deadT > lootT + 2 and not busy() then removeBody() end
     if deadT > 45 then removeBody() end
     return
   end
@@ -4593,18 +4981,24 @@ function update(dt)
   local zd = math.sqrt(zx * zx + zz * zz) + 0.001
   local zr = zone.radius or 40
 
+  nadeT = nadeT - dt
+  gunLogic(dt, d)
+  local g = guns[curG]
+  local w = BOTW[g.key]
+  local fightR = math.max(30, w.engage + 4)
+
   if zd > zr then
     -- caught in the storm: run for the middle
     self.hp = self.hp - 2 * dt
     mx, mz = -zx / zd, -zz / zd
     self.ry = math.deg(math.atan2(-mx, -mz))
-  elseif (not player.dead) and d < 30 then
-    -- fight: keep a medium distance, strafe, shoot
+  elseif (not player.dead) and d < fightR and hasAmmo() then
+    -- fight: keep the distance of the gun in his hands, strafe, shoot in bursts
     aiming = not swimming
     self.ry = math.deg(math.atan2(-dx, -dz))
-    if d > 16 then
+    if d > w.hi then
       mx, mz = dx / d, dz / d
-    elseif d < 8 then
+    elseif d < w.lo then
       mx, mz = -dx / d, -dz / d
     else
       strafeT = strafeT - dt
@@ -4614,13 +5008,29 @@ function update(dt)
       end
       mx, mz = -dz / d * strafe, dx / d * strafe
     end
+    tryNade(d, dx, dz)
     fireT = fireT - dt
-    if fireT <= 0 then
-      if (not swimming) and (player.diveDepth or 0) < 0.8 and lineClear(self.x, self.y + 0.4, self.z, player.x, player.y + 0.4, player.z) then
-        fireT = 0.7 + math.random() * 0.6
-        botShoot(dx, dz, d)
+    if fireT < -dt then fireT = -dt end
+    if fireT <= 0 and swapT <= 0 and reloadT <= 0 and g.mag > 0 then
+      local canShoot = d <= w.engage and (not swimming) and (player.diveDepth or 0) < 0.8 and lineClear(self.x, self.y + 0.4, self.z, player.x, player.y + 0.4, player.z)
+      if canShoot then
+        local shots = 0
+        while fireT <= 0 and shots < 3 and g.mag > 0 do
+          if burstLeft <= 0 then burstLeft = math.random(w.b1, w.b2) end
+          botFire(g, w, dx, dz, d)
+          g.mag = g.mag - 1
+          burstLeft = burstLeft - 1
+          shots = shots + 1
+          if burstLeft <= 0 or g.mag <= 0 then
+            burstLeft = 0
+            fireT = fireT + w.p1 + math.random() * (w.p2 - w.p1)
+          else
+            fireT = fireT + w.rate
+          end
+        end
       else
-        fireT = 0.3   -- a wall is in the way: hold fire and look again soon
+        fireT = 0.3   -- too far, or a wall is in the way: hold fire and look again soon
+        burstLeft = 0
       end
     end
   else
