@@ -3311,12 +3311,12 @@ function explode(x, y, z, R, dmgB, dmgP, fromBot)
   end
   local dx, dy, dz = self.x - x, self.y - y, self.z - z
   local d = math.sqrt(dx * dx + dy * dy + dz * dz)
-  if d < R and not self.dead then
+  -- inside a tank the blast does not hurt you at all (the armour)
+  if d < R and not self.dead and not (carObj ~= nil and carObj.kind == "tank") then
     local fall = 1
     if d > 2.5 then fall = 1 - (d - 2.5) / (R - 2.5) end
     local dmg = dmgP * fall
     if not lineClear(x, y + 0.5, z, self.x, self.y, self.z) then dmg = dmg * 0.25 end
-    if carObj ~= nil and carObj.kind == "tank" then dmg = dmg * 0.3 end   -- the armour
     self.hp = self.hp - dmg
     log("The blast hit you!  HP " .. math.max(0, math.floor(self.hp)))
   end
@@ -4767,7 +4767,8 @@ end
 -- one shot (or a shotgun blast, or a rocket) from the gun in his hands: the same bullet, flash and sound as the player's gun
 function botFire(g, w, dx, dz, d)
   local dy = (player.y + 0.1) - (self.y + 0.4)
-  if math.random() >= accuracy then
+  local onT = math.random() < accuracy      -- true: this shot goes at the player
+  if not onT then
     -- this shot misses: it flies past the player, 1 to 3.5 m to the side and a little up or down
     local side = 1.0 + math.random() * 2.5
     if math.random() < 0.5 then side = -side end
@@ -4819,6 +4820,7 @@ function botFire(g, w, dx, dz, d)
       b.near = w.near
       b.far = w.far
       b.minD = w.minD
+      b.onT = onT
       bullets[#bullets + 1] = b
     end
   end
@@ -5041,6 +5043,27 @@ end
 
 -- the path of one enemy bullet this frame against the vehicles; true when it hit one.
 -- The vehicle takes the damage (the player script applies it), and the player sitting in it is hit too.
+-- damage of one bullet to a vehicle
+function hurtVeh(b, c)
+  if c.wrecked then return end
+  local k = c.kind
+  if k == nil then k = "car" end
+  local dmg = (b.dmg or DMG) * 0.75
+  if k == "tank" then dmg = dmg * 0.5 end
+  c.pendDmg = (c.pendDmg or 0) + dmg
+end
+
+-- the damage of a bullet gets less with the distance it flew
+function botFall(b)
+  local fx0, fz0 = b.x - (b.o0x or b.x), b.z - (b.o0z or b.z)
+  local fd = math.sqrt(fx0 * fx0 + fz0 * fz0)
+  local nr = b.near or 25
+  if fd <= nr then return 1 end
+  local fr = b.far or 125
+  return math.max(b.minD or 0.4, 1 - (fd - nr) / (fr - nr) * (1 - (b.minD or 0.4)))
+end
+
+-- true, car, t (0 to 1 along this frame's path) when the bullet hit a vehicle
 function botBulletVsVehicles(b, ox, oy, oz)
   loadCars()
   local ex, ey, ez = b.x - ox, b.y - oy, b.z - oz
@@ -5059,17 +5082,7 @@ function botBulletVsVehicles(b, ox, oy, oz)
         for s = 1, steps do
           local t = s / steps
           if botVehLocal(c, k, ox + ex * t, oy + ey * t, oz + ez * t) then
-            if not b.rocket then
-              if not c.wrecked then
-                local dmg = (b.dmg or DMG) * 0.75
-                if k == "tank" then dmg = dmg * 0.5 end
-                c.pendDmg = (c.pendDmg or 0) + dmg
-              end
-              if player.car ~= nil and player.car == c.name and not player.dead then
-                player.hp = player.hp - (b.dmg or DMG) * 0.6
-              end
-            end
-            return true
+            return true, c, t      -- the caller decides who is hurt: the vehicle or the player
           end
         end
       end
@@ -5106,11 +5119,16 @@ function updateBullets(dt)
     local gh = groundHeight(b.x, b.z)
     local onGround = b.y < gh - 0.1
     local gone = b.life <= 0 or hit or onGround
-    local vHit = false
-    if not gone and botBulletVsVehicles(b, ox, oy, oz) then
-      gone = true
-      vHit = true
+    local vHit, vCar, vT = false, nil, 2
+    if not gone then
+      local h, c, t = botBulletVsVehicles(b, ox, oy, oz)
+      if h then
+        vHit = true
+        vCar = c
+        vT = t
+      end
     end
+    local pHit, pT, pMul = false, 2, 1
     if not gone and not player.dead then
       local ex, ez = b.x - ox, b.z - oz
       local t = ((player.x - ox) * ex + (player.z - oz) * ez) / (ex * ex + ez * ez + 0.0001)
@@ -5118,19 +5136,31 @@ function updateBullets(dt)
       local dx, dz = player.x - (ox + ex * t), player.z - (oz + ez * t)
       local dy = player.y - (oy + (b.y - oy) * t)
       if dx * dx + dz * dz < 0.8 and math.abs(dy) < 1.1 and (player.diveDepth or 0) < 0.8 then
-        if not b.rocket then
-          local mul = zoneMul((oy + (b.y - oy) * t) - player.y, math.sqrt(dx * dx + dz * dz))
-          local fx0, fz0 = b.x - (b.o0x or b.x), b.z - (b.o0z or b.z)
-          local fd = math.sqrt(fx0 * fx0 + fz0 * fz0)
-          local fall = 1
-          local nr = b.near or 25
-          if fd > nr then
-            local fr = b.far or 125
-            fall = math.max(b.minD or 0.4, 1 - (fd - nr) / (fr - nr) * (1 - (b.minD or 0.4)))
+        pHit = true
+        pT = t
+        pMul = zoneMul((oy + (b.y - oy) * t) - player.y, math.sqrt(dx * dx + dz * dz))
+      end
+    end
+    if vHit or pHit then
+      gone = true
+      if not b.rocket then
+        -- one bullet hurts only one thing: the vehicle or the player, whichever it reaches first
+        local inside = vHit and player.car ~= nil and player.car == vCar.name
+        if inside then
+          -- he sits in the vehicle that was hit: an aimed shot hurts him, a wild shot only the vehicle
+          if b.onT and not player.dead and vCar.kind ~= "tank" then      -- the armour of a tank also stops bullets
+            player.hp = player.hp - (b.dmg or DMG) * 0.6
+          else
+            hurtVeh(b, vCar)
           end
-          player.hp = player.hp - (b.dmg or DMG) * mul * fall
+        elseif vHit and (not pHit or vT <= pT) then
+          hurtVeh(b, vCar)
+        else
+          vHit = false
+          player.hp = player.hp - (b.dmg or DMG) * pMul * botFall(b)
         end
-        gone = true
+      elseif pHit and not vHit then
+        vHit = false
       end
     end
     if gone then
