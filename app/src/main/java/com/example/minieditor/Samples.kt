@@ -3266,7 +3266,7 @@ function blastFx(x, y, z)
   end
 end
 
-function explode(x, y, z, R, dmgB, dmgP)
+function explode(x, y, z, R, dmgB, dmgP, fromBot)
   R = R or 10
   dmgB = dmgB or 200
   dmgP = dmgP or 100
@@ -3287,7 +3287,7 @@ function explode(x, y, z, R, dmgB, dmgP)
       end
     end
   end
-  for k = 1, NBOTS do
+  for k = 1, (fromBot and 0 or NBOTS) do
     local e = bots[k]
     if e ~= nil and not e.dead and e.hp > 0 then
       local dx, dy, dz = e.x - x, e.y - y, e.z - z
@@ -3321,6 +3321,27 @@ function explode(x, y, z, R, dmgB, dmgP)
     log("The blast hit you!  HP " .. math.max(0, math.floor(self.hp)))
   end
   blastFx(x, y, z)
+end
+
+-- the enemies cannot call explode() or impactFx() from their own scripts: they leave a note on the player and it is done here
+function processBotQueues()
+  local q = self.blastQ
+  if q ~= nil and q ~= "" then
+    self.blastQ = ""
+    for x, y, z, R, dB, dP in string.gmatch(q, "([^,;]+),([^,;]+),([^,;]+),([^,;]+),([^,;]+),([^,;]+);") do
+      explode(tonumber(x), tonumber(y), tonumber(z), tonumber(R), tonumber(dB), tonumber(dP), true)
+    end
+  end
+  q = self.impQ
+  if q ~= nil and q ~= "" then
+    self.impQ = ""
+    local n = 0
+    for k, x, y, z, nx, ny, nz in string.gmatch(q, "([^,;]+),([^,;]+),([^,;]+),([^,;]+),([^,;]+),([^,;]+),([^,;]+);") do
+      n = n + 1
+      if n > 14 then break end
+      impactFx(tonumber(x), tonumber(y), tonumber(z), tonumber(k), tonumber(nx), tonumber(ny), tonumber(nz))
+    end
+  end
 end
 
 -- ===== watchtower stairs: the floor height under (x, z), or nil when there is no stair there =====
@@ -3796,6 +3817,7 @@ function update(dt)
   updateGrenades(dt)
   updateShells(dt)
   updateWrecks(dt)
+  processBotQueues()
   updateSmoke(dt)
   updateFires(dt)
   if self.dead then
@@ -4132,23 +4154,27 @@ end
     private val BR_BOT = """-- Enemy soldier: wanders, hunts the player, strafes and shoots, runs from the storm.
 -- ENEMY-SOLDIER (this word marks every enemy for the other scripts: copies and renamed enemies are found by it)
 local DMG = 8
+-- the guns and bullets are the same as the player's; these three numbers make the enemies a little weaker than you
+BOT_DMG = 0.45      -- bullet damage compared with the player's gun
+BOT_AIM = 4         -- aim error compared with the player's gun (the player's guns are very exact)
+BOT_BLAST = 0.6     -- rocket and grenade damage to the player
 
 -- ===== the weapons of the enemies (the same guns as the player has; damage is per bullet) =====
 -- mag = magazine, rate = seconds between shots in a burst, b1..b2 = shots per burst, p1..p2 = pause between bursts,
 -- spread = aim error (times the distance), lo..hi = the distance he likes to keep, engage = longest shot,
 -- near / far / minD = full damage up to near, then less and less down to minD at far
 BOTW = {
-  rifle   = { mag = 30,  dmg = 7,  pellets = 1, rate = 0.14, b1 = 3, b2 = 5,  p1 = 0.9, p2 = 1.6, spread = 0.055, speed = 95,  reload = 2.2, lo = 12, hi = 22, engage = 36, near = 50,  far = 300, minD = 0.55, amm = "a556", vol = 0.8,  pitch = 1.0,  len = 1.0,  th = 1.0 },
-  akm     = { mag = 30,  dmg = 9,  pellets = 1, rate = 0.15, b1 = 3, b2 = 4,  p1 = 1.0, p2 = 1.7, spread = 0.065, speed = 90,  reload = 2.6, lo = 12, hi = 22, engage = 36, near = 55,  far = 320, minD = 0.55, amm = "a762", vol = 0.9,  pitch = 0.85, len = 1.0,  th = 1.05 },
-  smg     = { mag = 25,  dmg = 5,  pellets = 1, rate = 0.09, b1 = 4, b2 = 6,  p1 = 0.8, p2 = 1.4, spread = 0.085, speed = 75,  reload = 1.8, lo = 6,  hi = 14, engage = 26, near = 25,  far = 120, minD = 0.4,  amm = "a9",   vol = 0.65, pitch = 1.25, len = 0.75, th = 0.9,  short = true },
-  uzi     = { mag = 25,  dmg = 4,  pellets = 1, rate = 0.06, b1 = 5, b2 = 8,  p1 = 0.8, p2 = 1.3, spread = 0.10,  speed = 70,  reload = 1.7, lo = 5,  hi = 11, engage = 22, near = 20,  far = 100, minD = 0.4,  amm = "a9",   vol = 0.6,  pitch = 1.35, len = 0.65, th = 0.85, short = true },
-  pistol  = { mag = 12,  dmg = 10, pellets = 1, rate = 0.25, b1 = 1, b2 = 2,  p1 = 0.7, p2 = 1.2, spread = 0.06,  speed = 80,  reload = 1.4, lo = 7,  hi = 16, engage = 28, near = 20,  far = 100, minD = 0.4,  amm = "a9",   vol = 0.6,  pitch = 1.45, len = 0.5,  th = 0.8,  short = true },
-  shotgun = { mag = 5,   dmg = 5,  pellets = 6, rate = 0.85, b1 = 1, b2 = 1,  p1 = 1.0, p2 = 1.5, spread = 0.09,  speed = 75,  reload = 2.7, lo = 3,  hi = 8,  engage = 15, near = 8,   far = 50,  minD = 0.15, amm = "g12",  vol = 1.0,  pitch = 0.6,  len = 0.95, th = 1.3 },
-  s686    = { mag = 2,   dmg = 6,  pellets = 6, rate = 0.25, b1 = 2, b2 = 2,  p1 = 1.5, p2 = 2.2, spread = 0.085, speed = 75,  reload = 2.4, lo = 3,  hi = 8,  engage = 14, near = 8,   far = 50,  minD = 0.15, amm = "g12",  vol = 1.0,  pitch = 0.55, len = 0.9,  th = 1.2 },
-  sks     = { mag = 10,  dmg = 16, pellets = 1, rate = 0.25, b1 = 1, b2 = 2,  p1 = 1.0, p2 = 1.5, spread = 0.035, speed = 130, reload = 2.8, lo = 16, hi = 28, engage = 45, near = 120, far = 500, minD = 0.7,  amm = "a762", vol = 0.95, pitch = 0.7,  len = 1.15, th = 0.9 },
-  sniper  = { mag = 5,   dmg = 30, pellets = 1, rate = 1.5,  b1 = 1, b2 = 1,  p1 = 1.8, p2 = 2.6, spread = 0.02,  speed = 170, reload = 3.2, lo = 26, hi = 42, engage = 55, near = 200, far = 750, minD = 0.85, amm = "a762", vol = 1.0,  pitch = 0.5,  len = 1.35, th = 0.9 },
-  lmg     = { mag = 100, dmg = 6,  pellets = 1, rate = 0.08, b1 = 8, b2 = 14, p1 = 1.2, p2 = 2.0, spread = 0.10,  speed = 85,  reload = 5.5, lo = 12, hi = 24, engage = 38, near = 55,  far = 330, minD = 0.55, amm = "a556", vol = 0.95, pitch = 0.9,  len = 1.15, th = 1.25 },
-  rocket  = { mag = 1,   dmg = 0,  pellets = 1, rate = 1.0,  b1 = 1, b2 = 1,  p1 = 3.0, p2 = 4.5, spread = 0.02,  speed = 26,  reload = 3.2, lo = 16, hi = 30, engage = 42, near = 200, far = 500, minD = 1,    amm = "aRkt", vol = 1.0,  pitch = 0.45, len = 1.15, th = 1.7, rocket = true }
+  rifle   = { mag = 30,  dmg = 22, pellets = 1, rate = 0.1,   b1 = 3, b2 = 5,  p1 = 0.9, p2 = 1.6, spread = 0.010,  speed = 420, life = 1.0, reload = 2.1, lo = 12, hi = 22, engage = 36, near = 50,  far = 300, minD = 0.55, amm = "a556", vol = 0.8,  pitch = 1.0,  len = 1.0,  th = 1.0 },
+  akm     = { mag = 30,  dmg = 28, pellets = 1, rate = 0.11,  b1 = 3, b2 = 4,  p1 = 1.0, p2 = 1.7, spread = 0.012,  speed = 400, life = 1.0, reload = 2.6, lo = 12, hi = 22, engage = 36, near = 55,  far = 320, minD = 0.55, amm = "a762", vol = 0.9,  pitch = 0.85, len = 1.0,  th = 1.05 },
+  smg     = { mag = 25,  dmg = 16, pellets = 1, rate = 0.075, b1 = 4, b2 = 6,  p1 = 0.8, p2 = 1.4, spread = 0.018,  speed = 340, life = 0.8, reload = 1.8, lo = 6,  hi = 14, engage = 26, near = 25,  far = 120, minD = 0.4,  amm = "a9",   vol = 0.65, pitch = 1.25, len = 0.75, th = 0.9,  short = true },
+  uzi     = { mag = 25,  dmg = 13, pellets = 1, rate = 0.055, b1 = 5, b2 = 8,  p1 = 0.8, p2 = 1.3, spread = 0.022,  speed = 330, life = 0.8, reload = 1.7, lo = 5,  hi = 11, engage = 22, near = 20,  far = 100, minD = 0.4,  amm = "a9",   vol = 0.6,  pitch = 1.35, len = 0.65, th = 0.85, short = true },
+  pistol  = { mag = 12,  dmg = 26, pellets = 1, rate = 0.2,   b1 = 1, b2 = 2,  p1 = 0.7, p2 = 1.2, spread = 0.012,  speed = 380, life = 0.8, reload = 1.4, lo = 7,  hi = 16, engage = 28, near = 20,  far = 100, minD = 0.4,  amm = "a9",   vol = 0.6,  pitch = 1.45, len = 0.5,  th = 0.8,  short = true },
+  shotgun = { mag = 5,   dmg = 12, pellets = 9, rate = 0.85,  b1 = 1, b2 = 1,  p1 = 1.0, p2 = 1.5, spread = 0.07,   speed = 220, life = 0.3, reload = 2.7, lo = 3,  hi = 8,  engage = 15, near = 8,   far = 50,  minD = 0.15, amm = "g12",  vol = 1.0,  pitch = 0.6,  len = 0.95, th = 1.3 },
+  s686    = { mag = 2,   dmg = 16, pellets = 9, rate = 0.3,   b1 = 2, b2 = 2,  p1 = 1.5, p2 = 2.2, spread = 0.065,  speed = 220, life = 0.3, reload = 2.4, lo = 3,  hi = 8,  engage = 14, near = 8,   far = 50,  minD = 0.15, amm = "g12",  vol = 1.0,  pitch = 0.55, len = 0.9,  th = 1.2 },
+  sks     = { mag = 10,  dmg = 52, pellets = 1, rate = 0.2,   b1 = 1, b2 = 2,  p1 = 1.0, p2 = 1.5, spread = 0.004,  speed = 600, life = 1.2, reload = 2.8, lo = 16, hi = 28, engage = 45, near = 120, far = 500, minD = 0.7,  amm = "a762", vol = 0.95, pitch = 0.7,  len = 1.15, th = 0.9 },
+  sniper  = { mag = 5,   dmg = 95, pellets = 1, rate = 1.5,   b1 = 1, b2 = 1,  p1 = 1.8, p2 = 2.6, spread = 0.0015, speed = 650, life = 1.2, reload = 3.2, lo = 26, hi = 42, engage = 55, near = 200, far = 750, minD = 0.85, amm = "a762", vol = 1.0,  pitch = 0.5,  len = 1.35, th = 0.9 },
+  lmg     = { mag = 100, dmg = 24, pellets = 1, rate = 0.075, b1 = 8, b2 = 14, p1 = 1.2, p2 = 2.0, spread = 0.016,  speed = 420, life = 1.0, reload = 5.5, lo = 12, hi = 24, engage = 38, near = 55,  far = 330, minD = 0.55, amm = "a556", vol = 0.95, pitch = 0.9,  len = 1.15, th = 1.25 },
+  rocket  = { mag = 1,   dmg = 0,  pellets = 1, rate = 1.0,   b1 = 1, b2 = 1,  p1 = 3.0, p2 = 4.5, spread = 0.004,  speed = 35,  life = 6.0, reload = 3.0, lo = 16, hi = 30, engage = 42, near = 200, far = 500, minD = 1,    amm = "aRkt", vol = 1.0,  pitch = 0.45, len = 1.15, th = 1.7, rocket = true }
 }
 -- which parts of the gun show for each weapon (receiver gun, handguard g2, barrel g3, stock g4, magazine g5, grip g6, sight g7)
 BGUNSHOW = {
@@ -4474,7 +4500,7 @@ function busy()
 end
 
 function removeBody()
-  for i = 1, #fx do destroy(fx[i].o) end
+  for i = 1, #fx do destroy(fx[i]) end
   fx = {}
   for i = 1, #nades do destroy(nades[i]) end
   nades = {}
@@ -4575,7 +4601,7 @@ function moveBullet(b, dt)
   local dx, dy, dz = b.vx * dt, b.vy * dt, b.vz * dt
   local n = math.ceil(math.sqrt(dx * dx + dy * dy + dz * dz) / 0.2)
   if n < 1 then n = 1 end
-  if n > 80 then n = 80 end
+  if n > 150 then n = 150 end
   local sx, sy, sz = dx / n, dy / n, dz / n
   local x, y, z = b.x, b.y, b.z
   for s = 1, n do
@@ -4644,89 +4670,158 @@ function zoneMul(h, lat)
   return 0.9, "stomach"
 end
 
--- one shot (or a shotgun blast, or a rocket) from the gun in his hands
+-- one shot (or a shotgun blast, or a rocket) from the gun in his hands: the same bullet, flash and sound as the player's gun
 function botFire(g, w, dx, dz, d)
-  local vol = math.max(0.1, w.vol * 0.6 - d / 80)
+  local dy = (player.y + 0.1) - (self.y + 0.4)
+  local l = math.sqrt(dx * dx + dy * dy + dz * dz) + 0.001
+  local fx0, fy0, fz0 = dx / l, dy / l, dz / l
+  local ox, oy, oz = self.x + fx0 * 1.2, self.y + 0.4 + fy0 * 1.2, self.z + fz0 * 1.2
+  local vol = math.max(0.1, w.vol - d / 90)
   if suppOn and g == guns[1] then vol = vol * 0.35 end
-  if w.rocket then playSound("boom", 0.7, 1.6) else playSound("shot", vol, w.pitch) end
-  local sp = w.spread
+  playSound("shot", vol, w.pitch * (0.97 + math.random() * 0.06))
+  muzzleFlash(ox, oy, oz)
+  if w.rocket then
+    launchRocket(fx0, fy0, fz0, ox, oy, oz)
+    return
+  end
+  local sp = w.spread * BOT_AIM
   if g == guns[1] then sp = sp * spreadMul end
-  for p = 1, (w.pellets or 1) do
-    local ex = (math.random() - 0.5) * 2 * sp * d
-    local ez = (math.random() - 0.5) * 2 * sp * d
-    local ey = (math.random() - 0.5) * sp * d
-    local ddx, ddy, ddz = dx + ex, (player.y - self.y) + ey, dz + ez
-    local l = math.sqrt(ddx * ddx + ddy * ddy + ddz * ddz) + 0.001
-    local ok, b = pcall(spawn, "sphere", self.x + ddx / l * 1.2, self.y + 0.4 + ddy / l * 1.2, self.z + ddz / l * 1.2)
-    if not ok then return end
-    local sz = 0.2
-    if (w.pellets or 1) > 1 then sz = 0.12 end
-    b.r = 1
-    b.g = 0.35
-    b.b = 0.15
-    b.emit = 1
-    if w.rocket then
-      sz = 0.35
-      b.r = 0.5
-      b.g = 0.55
-      b.b = 0.4
-      b.emit = 0.6
-      b.rocket = true
-      b.spd = w.speed
-      b.dx = ddx / l
-      b.dy = ddy / l
-      b.dz = ddz / l
-      b.trailT = 0
-      b.life = 6
-    else
-      b.life = (w.engage + 14) / w.speed
+  for p = 1, w.pellets do
+    local ux = fx0 + (math.random() - 0.5) * 2 * sp
+    local uy = fy0 + (math.random() - 0.5) * 2 * sp
+    local uz = fz0 + (math.random() - 0.5) * 2 * sp
+    local ul = math.sqrt(ux * ux + uy * uy + uz * uz)
+    ux, uy, uz = ux / ul, uy / ul, uz / ul
+    local ok, b = pcall(spawn, "cube", ox, oy, oz)
+    if ok then
+      -- a thin bright streak along the flight direction (a tracer), like the player's bullet
+      b.sx = 0.035
+      b.sy = 0.035
+      b.sz = 2.2
+      b.ry = math.deg(math.atan2(ux, uz))
+      b.rx = -math.deg(math.asin(math.max(-1, math.min(1, uy))))
+      b.r = 1
+      b.g = 0.85
+      b.b = 0.3
+      b.emit = 1
+      b.shadow = false
+      b.vx = ux * w.speed
+      b.vy = uy * w.speed
+      b.vz = uz * w.speed
+      b.life = w.life
+      b.dmg = w.dmg * BOT_DMG
+      b.o0x = ox
+      b.o0y = oy
+      b.o0z = oz
+      b.near = w.near
+      b.far = w.far
+      b.minD = w.minD
+      bullets[#bullets + 1] = b
     end
-    b.sx = sz
-    b.sy = sz
-    b.sz = sz
-    b.vx = ddx / l * w.speed
-    b.vy = ddy / l * w.speed
-    b.vz = ddz / l * w.speed
-    b.dmg = w.dmg
-    b.near = w.near
-    b.far = w.far
-    b.minD = w.minD
-    b.o0x = b.x
-    b.o0z = b.z
-    bullets[#bullets + 1] = b
   end
 end
 
--- ===== flashes and smoke (small spheres that grow and fade), rockets and grenades =====
-function addFx(x, y, z, s0, s1, dur, r, g, b, emit)
-  local ok, o = pcall(spawn, "sphere", x, y, z)
+-- the rocket launcher: the same rocket as the player's (speeds up from 35 to 95 m/s, smoke and flame behind it), with a back blast
+function launchRocket(dx, dy, dz, ox, oy, oz)
+  local ok, s = pcall(spawn, "cube", ox + dx * 0.9, oy + dy * 0.9, oz + dz * 0.9)
   if not ok then return end
-  o.sx = s0
-  o.sy = s0
-  o.sz = s0
+  s.sx = 0.12
+  s.sy = 0.12
+  s.sz = 0.75
+  s.r = 0.3
+  s.g = 0.34
+  s.b = 0.26
+  s.emit = 0.2
+  s.shadow = false
+  s.ry = math.deg(math.atan2(dx, dz))
+  s.rx = -math.deg(math.asin(math.max(-1, math.min(1, dy))))
+  s.spd = 35
+  s.vx = dx * s.spd
+  s.vy = dy * s.spd
+  s.vz = dz * s.spd
+  s.life = 6
+  s.rocket = true
+  s.trailT = 0
+  s.o0x = s.x
+  s.o0z = s.z
+  bullets[#bullets + 1] = s
+  playSound("boom", 0.8, 1.7)
+  for i = 1, 6 do
+    local bx = ox - dx * (0.6 + i * 0.35) + (math.random() - 0.5) * 0.5
+    local by = oy - dy * (0.6 + i * 0.35) + (math.random() - 0.5) * 0.4
+    local bz = oz - dz * (0.6 + i * 0.35) + (math.random() - 0.5) * 0.5
+    puff(bx, by, bz, 0.8, 0.8, 0.8, 0.5, 2.2, 1.1, 0.5, 0.4, 0.3)
+  end
+  local fl = puff(ox - dx * 0.8, oy - dy * 0.8, oz - dz * 0.8, 1, 0.6, 0.15, 0.7, 1.5, 0.25, 0.8, 0, 0.1)
+  if fl ~= nil then fl.emit = 1 end
+end
+
+-- ===== flashes and smoke: the same muzzle flash and puffs as the player's script =====
+function fxSpawn(x, y, z, sx, sy, sz, r, g, b, op)
+  if #fx >= 90 then return nil end
+  local ok, o = pcall(spawn, "sphere", x, y, z)
+  if not ok then return nil end
+  o.sx = sx
+  o.sy = sy
+  o.sz = sz
   o.r = r
   o.g = g
   o.b = b
-  o.emit = emit
+  o.opacity = op
   o.shadow = false
-  o.collider = 0
-  fx[#fx + 1] = { o = o, t = 0, dur = dur, s0 = s0, s1 = s1 }
+  o.emit = 0.2
+  return o
+end
+
+-- a flash at the muzzle for a moment
+function muzzleFlash(x, y, z)
+  local o = fxSpawn(x, y, z, 0.3, 0.3, 0.42, 1, 0.8, 0.3, 1)
+  if o ~= nil then
+    o.kind = "flash"
+    o.life = 0.05
+    o.emit = 1
+    fx[#fx + 1] = o
+  end
+end
+
+-- a soft cloud (dust, smoke) that grows and fades
+function puff(x, y, z, r, g, b, size, grow, life, op, vy, spread)
+  local o = fxSpawn(x, y, z, size, size, size, r, g, b, op)
+  if o ~= nil then
+    o.kind = "puff"
+    o.grow = grow
+    o.dur = life
+    o.life = life
+    o.op = op
+    o.vx = (math.random() - 0.5) * (spread or 0.8)
+    o.vy = vy
+    o.vz = (math.random() - 0.5) * (spread or 0.8)
+    o.emit = 0
+    o.pattern = 21   -- a soft dust / smoke particle
+    fx[#fx + 1] = o
+  end
+  return o
 end
 
 function updateFx(dt)
   for i = #fx, 1, -1 do
-    local f = fx[i]
-    f.t = f.t + dt
-    local k = f.t / f.dur
-    if k >= 1 then
-      destroy(f.o)
+    local o = fx[i]
+    o.life = o.life - dt
+    if o.kind == "puff" then
+      local drag = math.max(0, 1 - 1.4 * dt)
+      o.vx = o.vx * drag
+      o.vz = o.vz * drag
+      o.x = o.x + o.vx * dt
+      o.y = o.y + o.vy * dt
+      o.z = o.z + o.vz * dt
+      o.sx = o.sx + o.grow * dt
+      o.sy = o.sx
+      o.sz = o.sx
+      o.opacity = o.op * math.min(1, o.life / (o.dur * 0.7))
+    end
+    if o.life <= 0 then
+      destroy(o)
       table.remove(fx, i)
-    else
-      local s = f.s0 + (f.s1 - f.s0) * k
-      f.o.sx = s
-      f.o.sy = s
-      f.o.sz = s
-      f.o.opacity = 1 - k
     end
   end
 end
@@ -4738,40 +4833,22 @@ function loadCars()
   end
 end
 
--- a blast (rocket or grenade): hurts the player and the vehicles near it, less and less with the distance
-function botExplode(x, y, z, R, dmgP, dmgV)
-  playSound("boom", 1, 0.9 + math.random() * 0.2)
-  addFx(x, y, z, 0.6, R * 1.5, 0.45, 1, 0.55, 0.12, 1)
-  addFx(x, y + 0.5, z, 1.0, R * 2.2, 1.3, 0.35, 0.33, 0.32, 0)
-  if not player.dead and (player.diveDepth or 0) < 0.8 then
-    local ddx, ddy, ddz = player.x - x, (player.y + 0.2) - y, player.z - z
-    local dd = math.sqrt(ddx * ddx + ddy * ddy + ddz * ddz)
-    if dd < R then
-      local fall = 1
-      if dd > 1.5 then fall = 1 - (dd - 1.5) / (R - 1.5) end
-      if fall > 0 and (dd < 3 or lineClear(x, y, z, player.x, player.y + 0.4, player.z)) then
-        player.hp = player.hp - dmgP * fall
-      end
-    end
-  end
-  loadCars()
-  for i = 1, #botCars do
-    local c = botCars[i]
-    if c ~= nil and not c.wrecked then
-      local ddx, ddy, ddz = c.x - x, c.y - y, c.z - z
-      local dd = math.max(0, math.sqrt(ddx * ddx + ddy * ddy + ddz * ddz) - 1.8)
-      if dd < R then
-        local fall = 1
-        if dd > 2.5 then fall = 1 - (dd - 2.5) / (R - 2.5) end
-        local dm = dmgV * fall
-        if c.kind == "tank" then dm = dm * 0.5 end
-        c.pendDmg = (c.pendDmg or 0) + dm
-        if player.car ~= nil and player.car == c.name and not player.dead then
-          player.hp = player.hp - dmgP * fall * 0.5
-        end
-      end
-    end
-  end
+function r2(v)
+  return math.floor(v * 100 + 0.5) / 100
+end
+
+-- a blast (rocket or grenade): the player script makes the real one (flash, fire ball, smoke, damage to the player and the vehicles)
+function sendBlast(x, y, z, R, dmgB, dmgP)
+  player.blastQ = (player.blastQ or "") .. r2(x) .. "," .. r2(y) .. "," .. r2(z) .. "," .. R .. "," .. dmgB .. "," .. r2(dmgP) .. ";"
+end
+
+-- where a bullet landed: the player script makes the same dust, chips, sparks and holes as for its own bullets
+function sendImpact(kind, x, y, z, nx, ny, nz)
+  local px, pz = x - player.x, z - player.z
+  if px * px + pz * pz > 6400 then return end
+  local q = player.impQ or ""
+  if #q > 900 then return end
+  player.impQ = q .. kind .. "," .. r2(x) .. "," .. r2(y) .. "," .. r2(z) .. "," .. r2(nx) .. "," .. r2(ny) .. "," .. r2(nz) .. ";"
 end
 
 -- a frag grenade: a lob that lands near the player, bounces and goes off after 2.6 s
@@ -4824,7 +4901,7 @@ function updateNades(dt)
     o.y = ny
     o.z = nz
     if o.fuse <= 0 then
-      botExplode(o.x, o.y + 0.2, o.z, 6.5, 50, 160)
+      sendBlast(o.x, o.y + 0.2, o.z, 10, 200, 100 * BOT_BLAST)
       destroy(o)
       table.remove(nades, i)
     end
@@ -4898,22 +4975,35 @@ function updateBullets(dt)
   for i = #bullets, 1, -1 do
     local b = bullets[i]
     if b.rocket then
-      -- a rocket speeds up (26 to 60 m/s) and leaves a trail of smoke
-      b.spd = math.min(60, b.spd + 45 * dt)
-      b.vx = b.dx * b.spd
-      b.vy = b.dy * b.spd
-      b.vz = b.dz * b.spd
-      b.trailT = b.trailT - dt
-      if b.trailT <= 0 then
-        b.trailT = 0.1
-        addFx(b.x - b.dx * 0.6, b.y - b.dy * 0.6, b.z - b.dz * 0.6, 0.25, 0.9, 0.5, 0.6, 0.6, 0.6, 0)
+      -- a rocket speeds up (35 to 95 m/s) and leaves smoke and a flame, like the player's
+      b.spd = math.min(95, (b.spd or 35) + 60 * dt)
+      local sp0 = math.sqrt(b.vx * b.vx + b.vy * b.vy + b.vz * b.vz)
+      if sp0 > 0.01 then
+        local kk = b.spd / sp0
+        b.vx = b.vx * kk
+        b.vy = b.vy * kk - 0.4 * dt
+        b.vz = b.vz * kk
       end
+      b.trailT = (b.trailT or 0) - dt
+      if b.trailT <= 0 then
+        b.trailT = 0.03
+        puff(b.x, b.y, b.z, 0.78, 0.78, 0.78, 0.35, 1.8, 1.0, 0.45, 0.2, 0.12)
+        local fl = puff(b.x, b.y, b.z, 1, 0.55, 0.12, 0.3, 0.4, 0.12, 0.8, 0, 0.05)
+        if fl ~= nil then fl.emit = 1 end
+      end
+      b.ry = math.deg(math.atan2(b.vx, b.vz))
     end
     local ox, oy, oz = b.x, b.y, b.z
     local hit = moveBullet(b, dt)
     b.life = b.life - dt
-    local gone = b.life <= 0 or hit or b.y < groundHeight(b.x, b.z) - 0.1
-    if not gone and botBulletVsVehicles(b, ox, oy, oz) then gone = true end
+    local gh = groundHeight(b.x, b.z)
+    local onGround = b.y < gh - 0.1
+    local gone = b.life <= 0 or hit or onGround
+    local vHit = false
+    if not gone and botBulletVsVehicles(b, ox, oy, oz) then
+      gone = true
+      vHit = true
+    end
     if not gone and not player.dead then
       local ex, ez = b.x - ox, b.z - oz
       local t = ((player.x - ox) * ex + (player.z - oz) * ez) / (ex * ex + ez * ez + 0.0001)
@@ -4937,7 +5027,20 @@ function updateBullets(dt)
       end
     end
     if gone then
-      if b.rocket then botExplode(b.x, b.y, b.z, 6, 70, 350) end
+      if b.rocket then
+        sendBlast(b.x, b.y + 0.2, b.z, 9, 260, 70 * BOT_BLAST)
+      elseif b.life > 0 then
+        -- it landed: dust, chips, sparks and a hole where it hit (the player script draws them)
+        local vs = math.sqrt(b.vx * b.vx + b.vy * b.vy + b.vz * b.vz) + 0.001
+        local nx, ny, nz = -b.vx / vs, -b.vy / vs, -b.vz / vs
+        if vHit then
+          sendImpact(5, b.x, b.y, b.z, nx, ny, nz)
+        elseif hit then
+          sendImpact(1, b.x, b.y, b.z, nx, ny, nz)
+        elseif onGround then
+          sendImpact(2, b.x, gh, b.z, 0, 1, 0)
+        end
+      end
       destroy(b)
       table.remove(bullets, i)
     end
