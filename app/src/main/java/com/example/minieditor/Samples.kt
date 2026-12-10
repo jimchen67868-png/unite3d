@@ -401,6 +401,7 @@ end
 
 function switchWeapon(k)
   if reloadT > 0 then reloadT = 0 end
+  reloadAim = 0
   storeAmmo()
   cur = k
   syncAmmo()
@@ -415,6 +416,7 @@ end
 -- ===== fists: all the guns go to the bag (they are on the back), and FIRE punches =====
 function holsterGuns()
   if unarmed or swapPhase ~= 0 then return end
+  reloadAim = 0
   pendingK = 0            -- 0 = nothing in the hands
   swapPhase = 1
   swapT = 0
@@ -1373,7 +1375,10 @@ function leaveCar(force)
 end
 
 -- shooting and reloading (on foot and inside a vehicle)
+reloadAim = 0      -- the aim you had when you started to reload (you go back to it when the reload is done)
+
 function startReload()
+  reloadAim = aimLevel
   aimLevel = 0
   applyAim()
   reloadT = W.reload
@@ -1402,6 +1407,12 @@ function handleShooting(dt)
       reserve = reserve - take
       storeAmmo()
       log("Reloaded  " .. mag .. " / " .. reserve)
+      -- you were aiming when you reloaded: back to aiming
+      if reloadAim > 0 and not unarmed and swapPhase == 0 and #W.ads >= reloadAim then
+        aimLevel = reloadAim
+        applyAim()
+      end
+      reloadAim = 0
     end
   elseif input.buttonsPressed["Reload"] and mag < W.mag and reserve > 0 then
     startReload()
@@ -1775,7 +1786,9 @@ function aimPoint(fx, fy, fz)
       local e = bots[k]
       if e ~= nil and not e.dead and e.hp > 0 then
         local dx, dz = x - e.x, z - e.z
-        if dx * dx + dz * dz < 0.5 and math.abs(y - e.y) < 1 then return x, y, z end
+        local ar2, ah = 0.5, 1
+        if e.swim then ar2 = 2.0; ah = 1.6 end
+        if dx * dx + dz * dz < ar2 and math.abs(y - e.y) < ah then return x, y, z end
       end
     end
     if d < 60 then d = d + 1 elseif d < 150 then d = d + 1.5 else d = d + 3 end
@@ -2342,9 +2355,13 @@ function updateBullets(dt)
           if t < 0 then t = 0 elseif t > 1 then t = 1 end
           local dx, dz = e.x - (ox + ex * t), e.z - (oz + ez * t)
           local dy = e.y - (oy + (b.y - oy) * t)
-          if dx * dx + dz * dz < 0.9 and math.abs(dy) < 1.1 then
+          -- a swimmer lies on the water and only a sliver of him shows: his hit area is bigger (bullets that go into the water next to him count)
+          local hr2, hh = 0.9, 1.1
+          if e.swim then hr2 = 3.0; hh = 2.0 end
+          if dx * dx + dz * dz < hr2 and math.abs(dy) < hh then
             local dmg = b.dmg or 25
             local hy = (oy + (b.y - oy) * t) - e.y
+            if e.swim then hy = 0.3 end      -- a swimmer is hit in the body
             local mul, zone = zoneMul(hy, math.sqrt(dx * dx + dz * dz))
             local head = zone == "head"
             dmg = dmg * mul * rangeMul(dist, b.near, b.far, b.minD)
@@ -4566,6 +4583,7 @@ function update(dt)
   local depth = 0
   if wy ~= nil then depth = wy - ground end
   if depth > 1.1 then swimming = true elseif depth < 0.7 then swimming = false end
+  self.swim = swimming      -- the player's bullets are easier to land on a swimmer (most of him is under the water)
 
   local dx, dz = player.x - self.x, player.z - self.z
   local d = math.sqrt(dx * dx + dz * dz) + 0.001
