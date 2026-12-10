@@ -4200,6 +4200,13 @@ nades = {}
 fx = {}
 GB = nil
 
+-- a quiet sound (reload, gun change): loud near the player, less and less with the distance, nothing beyond "range" metres
+function distSound(name, base, pitch, range)
+  local px, pz = player.x - self.x, player.z - self.z
+  local v = base * (1 - math.sqrt(px * px + pz * pz) / range)
+  if v > 0.03 then playSound(name, v, pitch) end
+end
+
 function magSize(g)
   local m = BOTW[g.key].mag
   if g == guns[1] and attK == 5 then m = math.floor(m * 1.5) end
@@ -4315,7 +4322,7 @@ function switchGun(k)
   burstLeft = 0
   fireT = 0.4
   showGun()
-  playSound("reload", 0.3, 1.5)
+  distSound("reload", 0.6, 1.5, 40)
 end
 
 -- how well a gun fits the distance to the player (smaller is better)
@@ -4337,7 +4344,7 @@ function gunLogic(dt, d)
       g.mag = g.mag + take
       g.res = g.res - take
       burstLeft = 0
-      playSound("reload", 0.3, 1.0)
+      distSound("reload", 0.8, 1.0, 45)
     end
     return
   end
@@ -4351,7 +4358,7 @@ function gunLogic(dt, d)
         switchGun(o)
       else
         reloadT = BOTW[g.key].reload
-        playSound("reload", math.max(0.15, 0.8 - d / 60), 1.2)
+        distSound("reload", 0.8, 1.2, 45)
       end
     elseif o ~= nil and guns[o].mag + guns[o].res > 0 then
       switchGun(o)
@@ -4984,7 +4991,7 @@ function tryNade(d, dx, dz)
   nades[#nades + 1] = o
   ng = ng - 1
   nadeT = 7 + math.random() * 6
-  playSound("reload", 0.5, 0.9)
+  distSound("reload", 0.7, 0.9, 40)
 end
 
 function updateNades(dt)
