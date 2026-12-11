@@ -246,6 +246,7 @@ function start()
   nadeType = 1
   smokeList = {}
   fireList = {}
+  self.burnT = 0
   medkits = 1
   bagOpenState = false
   bagT = 0
@@ -396,7 +397,7 @@ end
 function toggleAim()
   aimLevel = (aimLevel + 1) % (#W.ads + 1)
   applyAim()
-  if aimLevel > 0 then playSound("reload", 0.3, 2.0) end
+  if aimLevel > 0 then playSound("pin", 0.25, 1.8) end
 end
 
 function switchWeapon(k)
@@ -409,7 +410,7 @@ function switchWeapon(k)
   applyAim()
   applyGunLook()
   fireT = 0.3
-  playSound("reload", 0.5, 1.5)
+  playSound("swap", 0.7)
   log("Weapon: " .. W.name .. "   " .. mag .. " / " .. reserve .. "  (" .. AMMONAMES[W.ammo] .. ")   full damage to " .. W.near .. " m, range " .. W.far .. " m")
 end
 
@@ -1920,11 +1921,11 @@ function puff(x, y, z, r, g, b, size, grow, life, op, vy, spread, wait)
   return o
 end
 
--- a mark that stays on the surface (a bullet hole, a scorch): a very thin flat cube turned to the surface
+-- a mark that stays on the surface (a bullet hole, a scorch): a thin flat soft round disc turned to the surface (not a square)
 function decal(x, y, z, nx, ny, nz, size, r, g, b, op, life)
-  local ok, o = pcall(spawn, "cube", x, y, z)
+  local ok, o = pcall(spawn, "sphere", x, y, z)
   if not ok then return end
-  local t = 0.012
+  local t = 0.02
   if math.abs(nx) > 0.5 then
     o.sx = t
     o.sy = size
@@ -1943,6 +1944,7 @@ function decal(x, y, z, nx, ny, nz, size, r, g, b, op, life)
   o.g = g
   o.b = b
   o.opacity = op
+  o.pattern = 21      -- a soft round dot
   o.shadow = false
   o.collider = 0
   o.emit = 0
@@ -2028,8 +2030,8 @@ function impactFx(x, y, z, kind, nx, ny, nz, wr, wg, wb)
     puff(x + nx * 0.1, y + ny * 0.1, z + nz * 0.1, r * 0.8 + 0.15, g * 0.8 + 0.15, b * 0.8 + 0.15, 0.3, 1.8, 0.7, 0.4, 0.5)
     puff(x + nx * 0.1, y + ny * 0.1, z + nz * 0.1, r * 0.8 + 0.1, g * 0.8 + 0.1, b * 0.8 + 0.1, 0.2, 1.2, 0.5, 0.3, 0.3)
     if nx ~= 0 or ny ~= 0 or nz ~= 0 then
-      decal(x + nx * 0.015, y + ny * 0.015, z + nz * 0.015, nx, ny, nz, 0.26, r * 0.55, g * 0.55, b * 0.55, 0.55, 14)
-      decal(x + nx * 0.02, y + ny * 0.02, z + nz * 0.02, nx, ny, nz, 0.09, 0.04, 0.04, 0.04, 0.95, 14)
+      decal(x + nx * 0.015, y + ny * 0.015, z + nz * 0.015, nx, ny, nz, 0.3, r * 0.5, g * 0.5, b * 0.5, 0.7, 14)
+      decal(x + nx * 0.02, y + ny * 0.02, z + nz * 0.02, nx, ny, nz, 0.11, 0.03, 0.03, 0.03, 1, 14)
     end
   end
 end
@@ -2715,7 +2717,7 @@ end
 function cycleNade()
   nadeType = nadeType % 3 + 1
   log("Throwing: " .. NADENAMES[nadeType] .. " (" .. nadeCount(nadeType) .. " left)")
-  playSound("reload", 0.3, 1.8)
+  playSound("pin", 0.3, 1.5)
 end
 
 -- hold GRENADE to charge the throw (the longer you hold, the farther it goes, up to full power in 1.2 seconds), let go to throw it
@@ -2979,9 +2981,9 @@ function updateGrenades(dt)
 end
 
 -- a smoke grenade: it bursts where it is (in the air too) into a ring of smoke that spreads and slowly sinks to the ground,
--- and then keeps a wispy cloud (about 6 m wide) for about 25 seconds. Few puffs: many see-through puffs make the phone slow.
+-- and then keeps a wispy cloud (about 6 m wide) for 26 seconds. Few puffs: many see-through puffs make the phone slow.
 function smokeBurst(x, y, z)
-  smokeList[#smokeList + 1] = { x = x, y = y + 0.3, z = z, t = 25, e = 0.5 }
+  smokeList[#smokeList + 1] = { x = x, y = y + 0.3, z = z, t = 26, e = 0.5 }
   playSound("hit", 0.7, 0.5)
   local a0 = math.random() * 6.28
   for k = 1, 8 do
@@ -3003,17 +3005,19 @@ function updateSmoke(dt)
     -- the cloud sinks to the ground (and stops on a floor or the roof of a building)
     local g = groundHeight(c.x, c.z)
     if c.y > g + 0.5 and not pointInWall(c.x, c.y - 0.7, c.z) then c.y = c.y - 0.7 * dt end
-    if c.e <= 0 and c.t > 6 then
+    if c.e <= 0 and c.t > 3 then
       c.e = 0.7
-      puff(c.x + (math.random() - 0.5) * 4.5, c.y + math.random() * 1.8, c.z + (math.random() - 0.5) * 4.5, 0.86, 0.87, 0.9, 3.4 + math.random() * 1.6, 1.0, 7, 0.7, 0.05, 0.5)
+      -- the new puffs live only as long as the cloud has left, so everything is gone after 26 seconds
+      puff(c.x + (math.random() - 0.5) * 4.5, c.y + math.random() * 1.8, c.z + (math.random() - 0.5) * 4.5, 0.86, 0.87, 0.9, 3.4 + math.random() * 1.6, 1.0, math.min(7, c.t), 0.7, 0.05, 0.5)
     end
     if c.t <= 0 then table.remove(smokeList, i) end
   end
 end
 
--- a fire grenade: a pool of flames (about 3 m radius) for 8 seconds; it burns whoever stands in it
+-- a fire grenade: a pool of flames (about 3 m radius) for 10 seconds; whoever steps into it catches fire and keeps burning for 5 seconds
+-- (also after he leaves the flames; water puts it out)
 function fireBurst(x, y, z)
-  fireList[#fireList + 1] = { x = x, y = y, z = z, t = 8, e = 0, d = 0.3 }
+  fireList[#fireList + 1] = { x = x, y = y, z = z, t = 10, e = 0, d = 0.3 }
   playSound("boom", 0.6, 1.4)
   for k = 1, 10 do
     local fl = puff(x + (math.random() - 0.5) * 3, y + 0.3, z + (math.random() - 0.5) * 3, 1, 0.5, 0.1, 1.1, 1.0, 0.7, 0.8, 2.2, 0.8)
@@ -3021,7 +3025,51 @@ function fireBurst(x, y, z)
   end
 end
 
+BURN_TIME = 5       -- seconds somebody burns after he stood in the flames
+BURN_TICK = 3       -- damage every half second while he burns (6 per second)
+burnTick = 0
+
+-- everybody who caught fire burns for BURN_TIME seconds, also outside the flames; water puts it out
+function updateBurning(dt)
+  burnTick = burnTick - dt
+  local tick = burnTick <= 0
+  if tick then burnTick = 0.5 end
+  for k = 1, NBOTS do
+    local e = bots[k]
+    if e ~= nil and (e.burnT or 0) > 0 then
+      if e.dead or e.hp <= 0 or e.swim or e.inWater then
+        e.burnT = 0
+      else
+        e.burnT = e.burnT - dt
+        if tick then
+          e.hp = e.hp - BURN_TICK
+          if e.hp <= 0 then
+            camera.hit = 2
+            log("Enemy burned!  " .. countAlive() .. " left")
+          end
+          local fl = puff(e.x, e.y + 0.9, e.z, 1, 0.5, 0.1, 0.5, 0.6, 0.5, 0.7, 1.6, 0.2)
+          if fl ~= nil then fl.emit = 0.9 end
+        end
+      end
+    end
+  end
+  if (self.burnT or 0) > 0 then
+    if self.dead or self.inWater then
+      self.burnT = 0
+    else
+      self.burnT = self.burnT - dt
+      if tick then
+        self.hp = self.hp - BURN_TICK
+        local fl = puff(self.x, self.y + 0.9, self.z, 1, 0.5, 0.1, 0.5, 0.6, 0.5, 0.7, 1.6, 0.2)
+        if fl ~= nil then fl.emit = 0.9 end
+        if self.burnT <= 0 then log("The fire on you went out") end
+      end
+    end
+  end
+end
+
 function updateFires(dt)
+  updateBurning(dt)
   for i = #fireList, 1, -1 do
     local f = fireList[i]
     f.t = f.t - dt
@@ -3046,6 +3094,7 @@ function updateFires(dt)
           local dx, dz = e.x - f.x, e.z - f.z
           if dx * dx + dz * dz < 11 and math.abs(e.y - f.y) < 3 then
             e.hp = e.hp - 9
+            e.burnT = BURN_TIME
             camera.hit = (e.hp <= 0) and 2 or 1
             if e.hp <= 0 then log("Enemy burned!  " .. countAlive() .. " left") end
           end
@@ -3054,6 +3103,8 @@ function updateFires(dt)
       local dx, dz = self.x - f.x, self.z - f.z
       if dx * dx + dz * dz < 11 and math.abs(self.y - f.y) < 3 and not self.dead and self.car == nil then
         self.hp = self.hp - 9
+        if (self.burnT or 0) <= 0 then log("You caught fire! It burns for 5 seconds - get into the water to put it out") end
+        self.burnT = BURN_TIME
         log("You are burning!  HP " .. math.max(0, math.floor(self.hp)))
       end
       for k = 1, #cars do
@@ -3323,6 +3374,27 @@ function explode(x, y, z, R, dmgB, dmgP, fromBot)
   blastFx(x, y, z)
 end
 
+-- an enemy bullet hit a vehicle at (px, py, pz): the same damage zones, tyres and glass as for the player's own bullets
+function botHitVehicle(c, px, py, pz, ux, uy, uz, dmg)
+  if c.wrecked then return end
+  local lx, ly, lz = vehLocal(c, px, py, pz)
+  if lx == nil then
+    if dmg > 0 then hurtVehicle(c, dmg * 0.75) end
+    return
+  end
+  local vk = vehKind(c)
+  local mul = 0.75
+  if ly > VEH_BOX[vk][3] - 0.25 then mul = 0.5 end
+  if vk == "car" and lz < -1.0 and ly < 0.45 then mul = 1.0 end
+  if vk == "tank" then mul = 0.5 end
+  dmg = dmg * mul
+  impactFx(px, py, pz, 5, -ux, -uy, -uz)
+  local tire = false
+  if vk == "car" then tire = tireShot(c, lx, ly, lz, px, py, pz, ux, uy, uz) end
+  if tire then dmg = dmg * 0.4 else glassShot(c, lx, ly, px, py, pz, ux, uy, uz) end
+  if dmg > 0 then hurtVehicle(c, dmg) end
+end
+
 -- the enemies cannot call explode() or impactFx() from their own scripts: they leave a note on the player and it is done here
 function processBotQueues()
   local q = self.blastQ
@@ -3330,6 +3402,19 @@ function processBotQueues()
     self.blastQ = ""
     for x, y, z, R, dB, dP in string.gmatch(q, "([^,;]+),([^,;]+),([^,;]+),([^,;]+),([^,;]+),([^,;]+);") do
       explode(tonumber(x), tonumber(y), tonumber(z), tonumber(R), tonumber(dB), tonumber(dP), true)
+    end
+  end
+  q = self.vehQ
+  if q ~= nil and q ~= "" then
+    self.vehQ = ""
+    for nm, px, py, pz, ux, uy, uz, dm in string.gmatch(q, "([^,;]+),([^,;]+),([^,;]+),([^,;]+),([^,;]+),([^,;]+),([^,;]+),([^,;]+);") do
+      for i = 1, #cars do
+        local c = cars[i]
+        if c ~= nil and c.name == nm then
+          botHitVehicle(c, tonumber(px), tonumber(py), tonumber(pz), tonumber(ux), tonumber(uy), tonumber(uz), tonumber(dm))
+          break
+        end
+      end
     end
   end
   q = self.impQ
@@ -4322,7 +4407,7 @@ function switchGun(k)
   burstLeft = 0
   fireT = 0.4
   showGun()
-  distSound("reload", 0.6, 1.5, 40)
+  distSound("swap", 0.7, 1.0, 40)
 end
 
 -- how well a gun fits the distance to the player (smaller is better)
@@ -4344,7 +4429,6 @@ function gunLogic(dt, d)
       g.mag = g.mag + take
       g.res = g.res - take
       burstLeft = 0
-      distSound("reload", 0.8, 1.0, 45)
     end
     return
   end
@@ -4358,7 +4442,7 @@ function gunLogic(dt, d)
         switchGun(o)
       else
         reloadT = BOTW[g.key].reload
-        distSound("reload", 0.8, 1.2, 45)
+        distSound("reload", 0.8, BOTW[g.key].short and 1.15 or 1.0, 45)
       end
     elseif o ~= nil and guns[o].mag + guns[o].res > 0 then
       switchGun(o)
@@ -4991,7 +5075,7 @@ function tryNade(d, dx, dz)
   nades[#nades + 1] = o
   ng = ng - 1
   nadeT = 7 + math.random() * 6
-  distSound("reload", 0.7, 0.9, 40)
+  distSound("pin", 0.7, 1.0, 40)
 end
 
 function updateNades(dt)
@@ -5050,14 +5134,19 @@ end
 
 -- the path of one enemy bullet this frame against the vehicles; true when it hit one.
 -- The vehicle takes the damage (the player script applies it), and the player sitting in it is hit too.
--- damage of one bullet to a vehicle
-function hurtVeh(b, c)
+-- a bullet hit a vehicle: the player script does the damage with its zones, and it breaks the glass and bursts the tyres
+-- (noDmg: only the effects, when the bullet hurts the player inside instead)
+function hurtVeh(b, c, noDmg)
   if c.wrecked then return end
-  local k = c.kind
-  if k == nil then k = "car" end
-  local dmg = (b.dmg or DMG) * 0.75
-  if k == "tank" then dmg = dmg * 0.5 end
-  c.pendDmg = (c.pendDmg or 0) + dmg
+  local dmg = 0
+  if not noDmg then dmg = (b.dmg or DMG) * botFall(b) end
+  local vs = math.sqrt(b.vx * b.vx + b.vy * b.vy + b.vz * b.vz) + 0.001
+  local q = player.vehQ or ""
+  if #q > 900 then
+    c.pendDmg = (c.pendDmg or 0) + dmg * 0.75
+    return
+  end
+  player.vehQ = q .. c.name .. "," .. r2(b.x) .. "," .. r2(b.y) .. "," .. r2(b.z) .. "," .. r2(b.vx / vs) .. "," .. r2(b.vy / vs) .. "," .. r2(b.vz / vs) .. "," .. r2(dmg) .. ";"
 end
 
 -- the damage of a bullet gets less with the distance it flew
@@ -5150,6 +5239,11 @@ function updateBullets(dt)
     end
     if vHit or pHit then
       gone = true
+      if vHit then
+        -- stop the bullet where it touched the vehicle
+        local ex2, ey2, ez2 = b.x - ox, b.y - oy, b.z - oz
+        b.x, b.y, b.z = ox + ex2 * vT, oy + ey2 * vT, oz + ez2 * vT
+      end
       if not b.rocket then
         -- one bullet hurts only one thing: the vehicle or the player, whichever it reaches first
         local inside = vHit and player.car ~= nil and player.car == vCar.name
@@ -5157,6 +5251,7 @@ function updateBullets(dt)
           -- he sits in the vehicle that was hit: an aimed shot hurts him, a wild shot only the vehicle
           if b.onT and not player.dead and vCar.kind ~= "tank" then      -- the armour of a tank also stops bullets
             player.hp = player.hp - (b.dmg or DMG) * 0.6
+            hurtVeh(b, vCar, true)       -- the glass and the tyres still break
           else
             hurtVeh(b, vCar)
           end
@@ -5178,7 +5273,7 @@ function updateBullets(dt)
         local vs = math.sqrt(b.vx * b.vx + b.vy * b.vy + b.vz * b.vz) + 0.001
         local nx, ny, nz = -b.vx / vs, -b.vy / vs, -b.vz / vs
         if vHit then
-          sendImpact(5, b.x, b.y, b.z, nx, ny, nz)
+          -- the sparks on a vehicle are made by botHitVehicle in the player script
         elseif hit then
           sendImpact(1, b.x, b.y, b.z, nx, ny, nz)
         elseif onGround then
