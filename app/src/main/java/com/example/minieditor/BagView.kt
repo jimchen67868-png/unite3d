@@ -11,6 +11,7 @@ import android.view.View
 /**
  * The backpack screen, drawn like the PUBG bag: weapon slots, ammo, grenades and medkits, and a weight bar.
  * The script sends the data as text lines (camera.bagText). A tap on a weapon or the medkit is sent back (input.bagTap).
+ * Below the medkits: flash grenades and painkillers (with the boost), and the three pieces of armor (helmet, vest, boots) with their durability.
  * The bottom row shows the six gun attachments: tap one to put it on or take it off the gun in your hands, DROP puts it on the ground.
  * Touches outside the panel go through to the game.
  */
@@ -25,7 +26,7 @@ class BagView(ctx: Context, private val onTap: (String) -> Unit) : View(ctx) {
     private var oy = 0f
     private var downKey: String? = null
 
-    // the layout is made in a 150 x 122 box and scaled to the screen
+    // the layout is made in a 150 x 168 box and scaled to the screen
     private fun weaponR(i: Int) = RectF(6f + i * 45f, 24f, 6f + i * 45f + 42f, 46f)
     private fun dropR(i: Int): RectF { val w = weaponR(i); return RectF(w.left + 25f, w.top + 15f, w.right - 2f, w.top + 21.5f) }
     private val filled = BooleanArray(3)
@@ -35,7 +36,15 @@ class BagView(ctx: Context, private val onTap: (String) -> Unit) : View(ctx) {
     private val medR = RectF(76f, 79f, 144f, 95f)
     private val grenR = RectF(6f, 79f, 74f, 95f)
     private val closeR = RectF(136f, 3f, 147f, 14f)
-    private fun attR(i: Int) = RectF(6f + i * 23.5f, 103f, 6f + i * 23.5f + 22f, 113.5f)
+    // flash grenades and painkillers (the second row of items), then the armor
+    private val flashR = RectF(6f, 98f, 74f, 114f)
+    private val painR = RectF(76f, 98f, 144f, 114f)
+    private val fDropR = RectF(51f, 99.5f, 72.5f, 105.5f)
+    private val pDropR = RectF(121f, 99.5f, 142.5f, 105.5f)
+    private fun armR(i: Int) = RectF(6f + i * 47f, 124f, 6f + i * 47f + 45f, 138f)
+    private fun armDropR(i: Int): RectF { val a = armR(i); return RectF(a.left + 25f, a.top + 1.5f, a.right - 2f, a.top + 7f) }
+    private val armHas = BooleanArray(3)
+    private fun attR(i: Int) = RectF(6f + i * 23.5f, 148.5f, 6f + i * 23.5f + 22f, 159f)
     private fun attDropR(i: Int): RectF { val a = attR(i); return RectF(a.left, a.bottom + 0.8f, a.right, a.bottom + 6.8f) }
 
     fun setData(text: String) {
@@ -44,6 +53,9 @@ class BagView(ctx: Context, private val onTap: (String) -> Unit) : View(ctx) {
         rows.clear()
         for (line in text.split("\n")) if (line.isNotEmpty()) rows.add(line.split("|"))
         java.util.Arrays.fill(filled, false)
+        java.util.Arrays.fill(armHas, false)
+        var ai = 0
+        for (r in rows) if (r[0] == "R") { if (ai < 3) armHas[ai] = (r.getOrNull(2)?.toIntOrNull() ?: 0) > 0 && (r.getOrNull(3)?.toIntOrNull() ?: 0) > 0; ai++ }
         var wi = 0
         for (r in rows) if (r[0] == "W" || r[0] == "E") { if (wi < 3) filled[wi] = r[0] == "W"; wi++ }
         invalidate()
@@ -52,9 +64,9 @@ class BagView(ctx: Context, private val onTap: (String) -> Unit) : View(ctx) {
     private fun measure() {
         val w = width.toFloat()
         val h = height.toFloat()
-        scale = minOf(w * 0.9f / 150f, h * 0.88f / 122f)
+        scale = minOf(w * 0.9f / 150f, h * 0.88f / 168f)
         ox = (w - 150f * scale) / 2f
-        oy = (h - 122f * scale) / 2f
+        oy = (h - 168f * scale) / 2f
     }
 
     private fun hitKey(x: Float, y: Float): String? {
@@ -64,6 +76,10 @@ class BagView(ctx: Context, private val onTap: (String) -> Unit) : View(ctx) {
         for (i in 0 until 4) if (ammoDropR(i).contains(x, y)) return "da" + (i + 1)
         if (gDropR.contains(x, y)) return "dgren"
         if (mDropR.contains(x, y)) return "dmed"
+        if (fDropR.contains(x, y)) return "dflash"
+        if (pDropR.contains(x, y)) return "dpain"
+        for (i in 0 until 3) if (armHas[i] && armDropR(i).contains(x, y)) return "dr" + (i + 1)
+        if (painR.contains(x, y)) return "pain"
         if (medR.contains(x, y)) return "med"
         for (i in 0 until 6) if (attDropR(i).contains(x, y)) return "x" + (i + 1)
         for (i in 0 until 6) if (attR(i).contains(x, y)) return "t" + (i + 1)
@@ -96,7 +112,7 @@ class BagView(ctx: Context, private val onTap: (String) -> Unit) : View(ctx) {
         c.save()
         c.translate(ox, oy)
         c.scale(scale, scale)
-        rect.set(0f, 0f, 150f, 122f)
+        rect.set(0f, 0f, 150f, 168f)
         box(c, rect, 0xEE0E1217.toInt(), 0xFF3A424C.toInt(), 0.6f)
         text(c, "BACKPACK", 6f, 12f, 6.5f, 0xFFFFFFFF.toInt())
 
@@ -192,8 +208,59 @@ class BagView(ctx: Context, private val onTap: (String) -> Unit) : View(ctx) {
         if (medOn) text(c, "TAP TO USE", medR.right - 3f, medR.top + 13.5f, 3.4f, 0xFFD9453A.toInt(), Paint.Align.RIGHT)
         box(c, mDropR, 0xFF3A1E1E.toInt(), 0xFFD9453A.toInt(), 0.4f)
         text(c, "DROP", (mDropR.left + mDropR.right) / 2f, mDropR.bottom - 1.5f, 3.4f, 0xFFFF8A80.toInt(), Paint.Align.CENTER)
+        // flash grenades (F|count|max) and painkillers (P|count|max|boost|1 = taking one now)
+        var fn = 0; var fm = 5; var pn = 0; var pm = 4; var pb = 0; var pu = false
+        for (r in rows) {
+            if (r[0] == "F") { fn = num(r, 1); fm = num(r, 2) }
+            if (r[0] == "P") { pn = num(r, 1); pm = num(r, 2); pb = num(r, 3); pu = r.getOrNull(4) == "1" }
+        }
+        box(c, flashR, 0xFF1E252D.toInt(), 0xFF3A424C.toInt(), 0.5f)
+        p.style = Paint.Style.FILL
+        p.color = 0xFFF2EBB0.toInt()
+        c.drawCircle(flashR.left + 8f, (flashR.top + flashR.bottom) / 2f, 4.5f, p)
+        text(c, "FLASH", flashR.left + 16f, flashR.top + 7f, 4.4f, 0xFFFFFFFF.toInt())
+        text(c, "$fn / $fm", flashR.left + 16f, flashR.top + 13.5f, 5f, 0xFFDDE3EA.toInt())
+        box(c, fDropR, 0xFF3A1E1E.toInt(), 0xFFD9453A.toInt(), 0.4f)
+        text(c, "DROP", (fDropR.left + fDropR.right) / 2f, fDropR.bottom - 1.5f, 3.4f, 0xFFFF8A80.toInt(), Paint.Align.CENTER)
+        val painOn = pn > 0
+        box(c, painR, 0xFF1E252D.toInt(), if (pu) 0xFFF5A623.toInt() else if (painOn) 0xFF3DA5F5.toInt() else 0xFF3A424C.toInt(), if (painOn || pu) 0.9f else 0.5f)
+        p.style = Paint.Style.FILL
+        p.color = 0xFF3DA5F5.toInt()
+        val py = (painR.top + painR.bottom) / 2f
+        c.drawRoundRect(painR.left + 3.5f, py - 2.2f, painR.left + 12.5f, py + 2.2f, 2.2f, 2.2f, p)
+        text(c, if (pu) "TAKING..." else "PAINKILLERS", painR.left + 16f, painR.top + 7f, 4.4f, 0xFFFFFFFF.toInt())
+        text(c, "$pn / $pm   BOOST $pb", painR.left + 16f, painR.top + 13.5f, 4.2f, 0xFFDDE3EA.toInt())
+        box(c, pDropR, 0xFF3A1E1E.toInt(), 0xFFD9453A.toInt(), 0.4f)
+        text(c, "DROP", (pDropR.left + pDropR.right) / 2f, pDropR.bottom - 1.5f, 3.4f, 0xFFFF8A80.toInt(), Paint.Align.CENTER)
+        // the armor: R|kind|level|durability|full durability (level 0 = none)
+        text(c, "ARMOR (tap DROP to take it off)", 6f, 121.5f, 3.6f, 0xFF9AA4B0.toInt())
+        val lvCol = intArrayOf(0xFF9FB09A.toInt(), 0xFF4A90F2.toInt(), 0xFFB06BFF.toInt())
+        var ri = 0
+        for (r in rows) {
+            if (r[0] != "R" || ri > 2) continue
+            val ar = armR(ri)
+            val lvl = num(r, 2)
+            val dur = num(r, 3)
+            val mx = maxOf(1, num(r, 4))
+            val worn = lvl in 1..3 && dur > 0
+            val col = if (worn) lvCol[lvl - 1] else 0xFF3A424C.toInt()
+            box(c, ar, 0xFF1E252D.toInt(), col, if (worn) 1f else 0.5f)
+            text(c, r.getOrElse(1) { "" }.uppercase(), ar.left + 3f, ar.top + 5.2f, 4f, 0xFFFFFFFF.toInt())
+            text(c, if (worn) "L$lvl   $dur / $mx" else if (lvl in 1..3) "BROKEN" else "NONE", ar.left + 3f, ar.top + 10.2f, 3.6f, if (worn) col else 0xFF6A7580.toInt())
+            if (worn) {
+                rect.set(ar.left + 3f, ar.bottom - 3.2f, ar.right - 3f, ar.bottom - 1.4f)
+                box(c, rect, 0xFF161B21.toInt(), 0, 0f)
+                val k2 = (dur.toFloat() / mx).coerceIn(0f, 1f)
+                rect.set(ar.left + 3f, ar.bottom - 3.2f, ar.left + 3f + (ar.width() - 6f) * k2, ar.bottom - 1.4f)
+                box(c, rect, if (k2 > 0.5f) 0xFF5DBB63.toInt() else if (k2 > 0.25f) 0xFFF5A623.toInt() else 0xFFE05A3A.toInt(), 0, 0f)
+                val dr = armDropR(ri)
+                box(c, dr, 0xFF3A1E1E.toInt(), 0xFFD9453A.toInt(), 0.4f)
+                text(c, "DROP", (dr.left + dr.right) / 2f, dr.bottom - 1.3f, 3.2f, 0xFFFF8A80.toInt(), Paint.Align.CENTER)
+            }
+            ri++
+        }
         // the gun attachments: T|kind|short name|1 = on the gun in your hands|how many in the bag|1 = it fits this gun|colour
-        text(c, "ATTACHMENTS (gun in hands)", 6f, 100.5f, 3.6f, 0xFF9AA4B0.toInt())
+        text(c, "ATTACHMENTS (gun in hands)", 6f, 146f, 3.6f, 0xFF9AA4B0.toInt())
         var ti = 0
         for (r in rows) {
             if (r[0] != "T" || ti > 5) continue
@@ -223,7 +290,7 @@ class BagView(ctx: Context, private val onTap: (String) -> Unit) : View(ctx) {
         val ly = (e.y - oy) / scale
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                if (lx < 0f || ly < 0f || lx > 150f || ly > 122f) return false   // outside the panel: the game gets the touch
+                if (lx < 0f || ly < 0f || lx > 150f || ly > 168f) return false   // outside the panel: the game gets the touch
                 downKey = hitKey(lx, ly)
                 return true
             }

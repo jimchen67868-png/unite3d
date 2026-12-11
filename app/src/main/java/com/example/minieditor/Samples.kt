@@ -173,6 +173,18 @@ AMMOCAP = { r556 = 240, r9 = 150, g12 = 40, r762 = 40, rkt = 12 }
 MAXWEAPONS = 3
 MAXGREN = 5
 MAXMED = 4
+MAXPAIN = 4
+-- the armor like PUBG: level 1 / 2 / 3 takes 30% / 40% / 55% off a hit on that part of the body and wears out (durability).
+-- helmet = the head, vest = the chest and stomach, boots = the legs
+ARMKINDS = { "helmet", "vest", "boots" }
+ARMLETTER = { "H", "V", "B" }
+ARMORDEF = {
+  helmet = { names = { "Helmet L1", "Helmet L2", "Helmet L3" }, red = { 0.30, 0.40, 0.55 }, dur = { 80, 150, 230 } },
+  vest   = { names = { "Vest L1", "Vest L2", "Vest L3" },       red = { 0.30, 0.40, 0.55 }, dur = { 200, 220, 250 } },
+  boots  = { names = { "Boots L1", "Boots L2", "Boots L3" },    red = { 0.30, 0.40, 0.55 }, dur = { 100, 150, 200 } }
+}
+ARMDROP = { helmet = { 0.3, 0.25, 0.3 }, vest = { 0.45, 0.5, 0.2 }, boots = { 0.35, 0.2, 0.4 } }
+ARMCOL = { { 0.45, 0.5, 0.4 }, { 0.25, 0.4, 0.9 }, { 0.7, 0.3, 0.9 } }
 grenList = {}
 shells = {}
 tankT = 0
@@ -247,6 +259,21 @@ function start()
   smokeList = {}
   fireList = {}
   self.burnT = 0
+  flashes = 2
+  painkillers = 1
+  boost = 0
+  painT = 0
+  arm = { helmet = { lvl = 0, dur = 0 }, vest = { lvl = 0, dur = 0 }, boots = { lvl = 0, dur = 0 } }
+  self.redHead = 0
+  self.redBody = 0
+  self.redLeg = 0
+  self.wearH = 0
+  self.wearV = 0
+  self.wearB = 0
+  flashT = 0
+  flashDur = 1
+  flashAmt = 1
+  flashQuad = nil
   medkits = 1
   bagOpenState = false
   bagT = 0
@@ -865,6 +892,20 @@ function pickDrop(d)
     playSound("pickup", 0.8)
     log("Grenade in the bag (" .. grenades .. ")")
     return true
+  elseif d.kind == "pain" then
+    if painkillers >= MAXPAIN then return false end
+    painkillers = painkillers + 1
+    playSound("pickup", 0.8)
+    log("Painkiller in the bag (" .. painkillers .. ")")
+    return true
+  elseif d.kind == "flash" then
+    if flashes >= MAXGREN then return false end
+    flashes = flashes + 1
+    playSound("pickup", 0.8)
+    log("Flash grenade in the bag (" .. flashes .. ")")
+    return true
+  elseif d.kind == "armor" then
+    return equipArmor(d.key, d.amt, d.dur)
   elseif d.kind == "att" then
     giveAttachment(d.key, false)
     playSound("pickup", 0.8)
@@ -944,6 +985,26 @@ function collectLoot()
     self.addFire = 0
     log("Fire grenades: " .. fires)
   end
+  if (self.addFlash or 0) > 0 then
+    flashes = math.min(MAXGREN, flashes + self.addFlash)
+    self.addFlash = 0
+    log("Flash grenades: " .. flashes)
+  end
+  if (self.addPain or 0) > 0 then
+    painkillers = math.min(MAXPAIN, painkillers + self.addPain)
+    self.addPain = 0
+    log("Painkillers: " .. painkillers .. ". Tap HEAL to take one")
+  end
+  for i = 1, 3 do
+    local kind = ARMKINDS[i]
+    for lv = 1, 3 do
+      local f = "add" .. string.upper(string.sub(kind, 1, 1)) .. string.sub(kind, 2) .. lv
+      if (self[f] or 0) > 0 then
+        self[f] = 0
+        equipArmor(kind, lv)
+      end
+    end
+  end
   for k = 1, 6 do
     local f = "addAtt" .. k
     if (self[f] or 0) > 0 then
@@ -981,6 +1042,238 @@ function useMedkit()
   end
 end
 
+-- ===== armor, painkillers and flash grenades =====
+-- how much of a hit the piece takes off (0 when you wear none or it is broken)
+function armorRed(kind)
+  local a = arm[kind]
+  if a.lvl <= 0 or a.dur <= 0 then return 0 end
+  return ARMORDEF[kind].red[a.lvl]
+end
+
+-- the enemies read these three numbers from the player when their bullets hit
+function publishArmor()
+  self.redHead = armorRed("helmet")
+  self.redBody = armorRed("vest")
+  self.redLeg = armorRed("boots")
+end
+
+function armorText()
+  local t = ""
+  for i = 1, 3 do
+    local a = arm[ARMKINDS[i]]
+    local lv = a.lvl
+    if lv > 0 and a.dur <= 0 then lv = 0 end
+    t = t .. ARMLETTER[i] .. lv .. " "
+  end
+  return t
+end
+
+-- a piece of armor lying on the ground (it keeps its durability)
+function placeArmor(kind, lvl, dur)
+  local sz = ARMDROP[kind]
+  local c = ARMCOL[lvl]
+  if not placeDrop("armor", kind, lvl, sz[1], sz[2], sz[3], c[1], c[2], c[3]) then return false end
+  drops[#drops].dur = dur
+  return true
+end
+
+-- puts a piece on; false when you already wear one that is as good or better. The old one falls to the ground.
+function equipArmor(kind, lvl, dur)
+  local a = arm[kind]
+  local def = ARMORDEF[kind]
+  dur = dur or def.dur[lvl]
+  if a.lvl > 0 and a.dur > 0 and (a.lvl > lvl or (a.lvl == lvl and a.dur >= dur)) then
+    log("You already wear a better " .. kind)
+    return false
+  end
+  if a.lvl > 0 and a.dur > 0 then placeArmor(kind, a.lvl, a.dur) end
+  a.lvl = lvl
+  a.dur = dur
+  publishArmor()
+  playSound("pickup", 0.8, 0.8)
+  log(def.names[lvl] .. " on  (" .. math.floor(dur) .. " durability, " .. math.floor(def.red[lvl] * 100) .. "% less damage)")
+  return true
+end
+
+function dropArmor(i)
+  if self.car ~= nil then log("Get out of the vehicle first") return end
+  local kind = ARMKINDS[i]
+  if kind == nil then return end
+  local a = arm[kind]
+  if a.lvl <= 0 or a.dur <= 0 then log("You wear no " .. kind) return end
+  local lvl = a.lvl
+  if not placeArmor(kind, lvl, a.dur) then return end
+  a.lvl = 0
+  a.dur = 0
+  publishArmor()
+  playSound("pickup", 0.6, 0.7)
+  log("Took off the " .. ARMORDEF[kind].names[lvl] .. ". Walk over it to put it on again")
+end
+
+-- the enemies write the damage that hit a piece into wearH / wearV / wearB: it wears out, and breaks at 0
+function processWear()
+  local w = { helmet = self.wearH or 0, vest = self.wearV or 0, boots = self.wearB or 0 }
+  if w.helmet <= 0 and w.vest <= 0 and w.boots <= 0 then return end
+  self.wearH = 0
+  self.wearV = 0
+  self.wearB = 0
+  local changed = false
+  for kind, v in pairs(w) do
+    if v > 0 then
+      local a = arm[kind]
+      if a.lvl > 0 and a.dur > 0 then
+        a.dur = a.dur - v
+        changed = true
+        if a.dur <= 0 then
+          a.dur = 0
+          log("Your " .. ARMORDEF[kind].names[a.lvl] .. " is broken!")
+          playSound("hit", 0.8, 0.5)
+        end
+      end
+    end
+  end
+  if changed then publishArmor() end
+end
+
+function dropPain()
+  if self.car ~= nil then log("Get out of the vehicle first") return end
+  if painkillers <= 0 then log("You have no painkiller to drop") return end
+  if not placeDrop("pain", nil, 1, 0.2, 0.28, 0.2, 0.25, 0.6, 0.95) then return end
+  painkillers = painkillers - 1
+  playSound("pickup", 0.6, 0.7)
+  log("Dropped a painkiller. Walk over it to take it again")
+end
+
+function dropFlash()
+  if self.car ~= nil then log("Get out of the vehicle first") return end
+  if flashes <= 0 then log("You have no flash grenade to drop") return end
+  if not placeDrop("flash", nil, 1, 0.22, 0.22, 0.22, 0.98, 0.96, 0.7) then return end
+  flashes = flashes - 1
+  playSound("pickup", 0.6, 0.7)
+  log("Dropped a flash grenade. Walk over it to take it again")
+end
+
+-- a painkiller (like PUBG): 3 seconds to take it, then +60 boost; the boost fills up your health slowly while it runs down
+function usePainkiller()
+  if painT > 0 then log("You are already taking a painkiller") return end
+  if painkillers <= 0 then log("No painkiller in the bag") return end
+  if boost >= 100 then log("Your boost is full") return end
+  painT = 3
+  log("Taking a painkiller... (3 seconds)")
+end
+
+function updateBoost(dt)
+  if self.dead then
+    painT = 0
+    return
+  end
+  if painT > 0 then
+    painT = painT - dt
+    if painT <= 0 then
+      painT = 0
+      painkillers = painkillers - 1
+      boost = math.min(100, boost + 60)
+      playSound("pickup", 0.8, 0.6)
+      log("Painkiller: boost " .. math.floor(boost) .. ". Your health comes back slowly")
+    end
+  end
+  if boost > 0 then
+    boost = math.max(0, boost - 3 * dt)
+    if self.hp < 100 then self.hp = math.min(100, self.hp + 1.5 * dt) end
+  end
+end
+
+-- the HEAL button: a medkit when your health is low, otherwise a painkiller
+function healButton()
+  if medkits > 0 and self.hp < 60 then
+    useMedkit()
+  elseif painkillers > 0 and boost < 100 and painT <= 0 then
+    usePainkiller()
+  elseif medkits > 0 and self.hp < 100 then
+    useMedkit()
+  elseif painT > 0 then
+    log("You are taking a painkiller...")
+  else
+    log("Nothing to heal with (medkit or painkiller)")
+  end
+end
+
+-- a flash grenade: a white flash and a bang. Whoever looks towards it and is close is blinded (you: the screen goes white and then slowly clears;
+-- the enemies: they cannot see and stop shooting).
+function flashBurst(x, y, z)
+  playSound("boom", 0.9, 2.2)
+  local f = puff(x, y + 0.2, z, 1, 1, 0.95, 1.5, 9, 0.35, 1, 0, 0.1)
+  if f ~= nil then f.emit = 1 end
+  puff(x, y + 0.2, z, 1, 1, 0.9, 1, 5, 0.6, 0.6, 0.2, 0.2)
+  for k = 1, NBOTS do
+    local e = bots[k]
+    if e ~= nil and not e.dead and e.hp > 0 then
+      local dx, dy, dz = e.x - x, (e.y + 0.8) - y, e.z - z
+      local d = math.sqrt(dx * dx + dy * dy + dz * dz)
+      if d < 35 and lineClear(x, y, z, e.x, e.y + 0.8, e.z) then
+        -- is he looking towards the flash? he looks along (-sin ry, -cos ry)
+        local ry = math.rad(e.ry)
+        local fx0, fz0 = -math.sin(ry), -math.cos(ry)
+        local dot = (-dx * fx0 - dz * fz0) / (math.sqrt(dx * dx + dz * dz) + 0.001)
+        local look = 0.3 + 0.7 * math.max(0, dot)
+        e.blindT = math.max(e.blindT or 0, 1 + 5 * (1 - d / 35) * look)
+      end
+    end
+  end
+  if self.dead then return end
+  local cx, cy, cz = camera.x, camera.y, camera.z
+  local ddx, ddy, ddz = x - cx, y - cy, z - cz
+  local d = math.sqrt(ddx * ddx + ddy * ddy + ddz * ddz)
+  if d < 40 and (d < 2 or lineClear(x, y, z, cx, cy, cz)) then
+    local look = 1
+    if d > 0.5 and camera.fx ~= nil then
+      local fl = math.sqrt(camera.fx * camera.fx + camera.fy * camera.fy + camera.fz * camera.fz) + 0.001
+      local dot = (ddx * camera.fx + ddy * camera.fy + ddz * camera.fz) / (d * fl)
+      look = 0.25 + 0.75 * math.max(0, dot)
+    end
+    local dur = 1 + 6 * (1 - d / 40) * look
+    if d < 2 then dur = 7 end
+    if dur > flashT then
+      flashT = dur
+      flashDur = dur
+      flashAmt = 0.55 + 0.45 * look
+    end
+    log("FLASH! You cannot see")
+  end
+end
+
+-- the white screen: a big white plate right in front of the camera; it is solid at first and then fades out
+function updateFlash(dt)
+  if flashT <= 0 then
+    if flashQuad ~= nil then flashQuad.y = -80 end
+    return
+  end
+  flashT = flashT - dt
+  if flashQuad == nil then
+    local ok, q = pcall(spawn, "cube", 0, -80, 0)
+    if not ok then return end
+    q.sx = 7
+    q.sy = 7
+    q.sz = 0.01
+    q.r = 1
+    q.g = 1
+    q.b = 1
+    q.emit = 1
+    q.shadow = false
+    q.collider = 0
+    flashQuad = q
+  end
+  local fl = 1
+  if camera.fx ~= nil then fl = math.sqrt(camera.fx * camera.fx + camera.fy * camera.fy + camera.fz * camera.fz) + 0.001 end
+  local fx0, fy0, fz0 = (camera.fx or 0) / fl, (camera.fy or 0) / fl, (camera.fz or 1) / fl
+  flashQuad.x = camera.x + fx0 * 0.45
+  flashQuad.y = camera.y + fy0 * 0.45
+  flashQuad.z = camera.z + fz0 * 0.45
+  flashQuad.ry = math.deg(math.atan2(fx0, fz0))
+  flashQuad.rx = -math.deg(math.asin(math.max(-1, math.min(1, fy0))))
+  flashQuad.opacity = flashAmt * math.min(1, flashT / flashDur * 2.2)
+end
+
 -- the backpack screen (drawn by the app like the PUBG bag): the lines are sent in camera.bagText
 function bagLines()
   storeAmmo()
@@ -1007,6 +1300,17 @@ function bagLines()
   end
   t[#t + 1] = "G|" .. grenades .. "|" .. MAXGREN
   t[#t + 1] = "M|" .. medkits .. "|" .. MAXMED
+  t[#t + 1] = "F|" .. flashes .. "|" .. MAXGREN
+  local pu = 0
+  if painT > 0 then pu = 1 end
+  t[#t + 1] = "P|" .. painkillers .. "|" .. MAXPAIN .. "|" .. math.floor(boost) .. "|" .. pu
+  for i = 1, 3 do
+    local kind = ARMKINDS[i]
+    local a = arm[kind]
+    local mx = 0
+    if a.lvl > 0 then mx = ARMORDEF[kind].dur[a.lvl] end
+    t[#t + 1] = "R|" .. kind .. "|" .. a.lvl .. "|" .. math.floor(a.dur) .. "|" .. mx
+  end
   local curKey = nil
   if slots ~= nil and not unarmed then curKey = slots[cur] end
   for k = 1, 6 do
@@ -1017,7 +1321,7 @@ function bagLines()
     end
     t[#t + 1] = "T|" .. ATTSHORT[k] .. "|" .. on .. "|" .. stashTotal(k) .. "|" .. fits .. "|" .. ATTHEX[k]
   end
-  used = used + grenades * 4 + medkits * 6
+  used = used + grenades * 4 + medkits * 6 + flashes * 4 + painkillers * 3
   t[#t + 1] = "C|" .. used .. "|200"
   return table.concat(t, "\n")
 end
@@ -1041,6 +1345,14 @@ function bagTapped(k)
     dropMed()
   elseif k == "dgren" then
     dropGren()
+  elseif k == "pain" then
+    usePainkiller()
+  elseif k == "dpain" then
+    dropPain()
+  elseif k == "dflash" then
+    dropFlash()
+  elseif string.sub(k, 1, 2) == "dr" then
+    dropArmor(tonumber(string.sub(k, 3)))
   elseif string.sub(k, 1, 2) == "da" then
     local order = { "r556", "r9", "g12", "r762" }
     local key = order[tonumber(string.sub(k, 3))]
@@ -1083,7 +1395,7 @@ function handleItems(dt)
   if input.buttonsPressed["Aim"] and not unarmed then toggleAim() end
   nadeInput(dt)
   if input.buttonsPressed["Nade"] then cycleNade() end
-  if input.buttonsPressed["Heal"] then useMedkit() end
+  if input.buttonsPressed["Heal"] then healButton() end
   if input.buttonsPressed["Bag"] then setBag(not bagOpenState) end
   local tap = input.bagTap
   if tap ~= nil and tap ~= "" and bagOpenState then bagTapped(tap) end
@@ -1094,6 +1406,8 @@ function handleItems(dt)
       camera.bagText = bagLines()
     end
   end
+  updateBoost(dt)
+  processWear()
   self.nMed = medkits
   self.nGren = grenades
 end
@@ -2367,6 +2681,10 @@ function updateBullets(dt)
             local mul, zone = zoneMul(hy, math.sqrt(dx * dx + dz * dz))
             local head = zone == "head"
             dmg = dmg * mul * rangeMul(dist, b.near, b.far, b.minD)
+            -- an enemy with a helmet or a vest takes less (the head, the chest and the stomach)
+            local red = 0
+            if zone == "head" then red = e.redHead or 0 elseif zone == "chest" or zone == "stomach" then red = e.redBody or 0 end
+            dmg = dmg * (1 - red)
             e.hp = e.hp - dmg
             camera.hit = (head or e.hp <= 0) and 2 or 1
             playSound("hit", 0.7, head and 1.4 or 1)
@@ -2696,26 +3014,36 @@ function updateShells(dt)
 end
 
 -- ===== grenades =====
-NADENAMES = { "grenade", "smoke grenade", "fire grenade" }
+NADENAMES = { "grenade", "smoke grenade", "fire grenade", "flash grenade" }
 nadeType = 1
 smokes = 2
 fires = 2
 smokeList = {}
 fireList = {}
+flashes = 2
+painkillers = 1
+boost = 0
+painT = 0
+arm = { helmet = { lvl = 0, dur = 0 }, vest = { lvl = 0, dur = 0 }, boots = { lvl = 0, dur = 0 } }
+flashT = 0
+flashDur = 1
+flashAmt = 1
+flashQuad = nil
 
 function nadeCount(t)
   if t == 2 then return smokes end
   if t == 3 then return fires end
+  if t == 4 then return flashes end
   return grenades
 end
 
 function addNade(t, d)
-  if t == 2 then smokes = smokes + d elseif t == 3 then fires = fires + d else grenades = grenades + d end
+  if t == 2 then smokes = smokes + d elseif t == 3 then fires = fires + d elseif t == 4 then flashes = flashes + d else grenades = grenades + d end
 end
 
--- the NADE button: frag grenade, smoke grenade, fire grenade
+-- the NADE button: frag grenade, smoke grenade, fire grenade, flash grenade
 function cycleNade()
-  nadeType = nadeType % 3 + 1
+  nadeType = nadeType % 4 + 1
   log("Throwing: " .. NADENAMES[nadeType] .. " (" .. nadeCount(nadeType) .. " left)")
   playSound("pin", 0.3, 1.5)
 end
@@ -2724,7 +3052,7 @@ end
 nadeCharge = 0
 nadeCharging = false
 nadeStep = 0
-NADEFUSE = { 5, 5, 0 }     -- the fuse in seconds: frag, smoke (the fire grenade bursts when it hits something)
+NADEFUSE = { 5, 5, 0, 3 }     -- the fuse in seconds: frag, smoke, flash (the fire grenade bursts when it hits something)
 nadeFuse = 0
 nadeSec = -1
 
@@ -2864,6 +3192,8 @@ function nadeInput(dt)
           addNade(nadeType, -1)
           if nadeType == 2 then
             smokeBurst(self.x, self.y + 0.3, self.z)
+          elseif nadeType == 4 then
+            flashBurst(self.x, self.y + 0.6, self.z)
           else
             explode(self.x, self.y, self.z)
           end
@@ -2922,6 +3252,10 @@ function throwGrenade(power)
     g.r = 0.9
     g.g = 0.35
     g.b = 0.1
+  elseif nt == 4 then
+    g.r = 0.98
+    g.g = 0.96
+    g.b = 0.7
   else
     g.r = 0.22
     g.g = 0.32
@@ -2939,6 +3273,8 @@ function throwGrenade(power)
     log("Smoke grenade thrown (" .. smokes .. " left)")
   elseif nt == 3 then
     log("Fire grenade thrown (" .. fires .. " left) - it bursts where it lands")
+  elseif nt == 4 then
+    log("Flash grenade thrown (" .. flashes .. " left) - look away!")
   else
     log("Grenade thrown (" .. grenades .. " left) - it explodes in " .. math.ceil(g.fuse) .. " seconds")
   end
@@ -2971,6 +3307,8 @@ function updateGrenades(dt)
         smokeBurst(g.x, g.y, g.z)
       elseif g.nk == 3 then
         fireBurst(g.x, g.y, g.z)
+      elseif g.nk == 4 then
+        flashBurst(g.x, g.y + 0.3, g.z)
       else
         explode(g.x, g.y, g.z)
       end
@@ -3905,6 +4243,7 @@ function update(dt)
   processBotQueues()
   updateSmoke(dt)
   updateFires(dt)
+  updateFlash(dt)
   if self.dead then
     if bagOpenState then setBag(false) end
     deadT = deadT + dt
@@ -4231,7 +4570,7 @@ function update(dt)
   statT = statT - dt
   if statT <= 0 and not over then
     statT = 8
-    log("HP " .. math.floor(self.hp) .. "   " .. W.name .. " " .. mag .. "/" .. reserve .. "   Grenades " .. grenades .. " Smoke " .. smokes .. " Fire " .. fires .. "   Medkits " .. medkits .. "   Enemies " .. countAlive() .. "   Zone " .. math.floor(zone.radius or 0))
+    log("HP " .. math.floor(self.hp) .. "   " .. W.name .. " " .. mag .. "/" .. reserve .. "   Grenades " .. grenades .. " Smoke " .. smokes .. " Fire " .. fires .. "   Medkits " .. medkits .. "   Flash " .. flashes .. "  Pain " .. painkillers .. " (boost " .. math.floor(boost) .. ")   Armor " .. armorText() .. "   Enemies " .. countAlive() .. "   Zone " .. math.floor(zone.radius or 0))
   end
 end
 """
@@ -4492,6 +4831,25 @@ function start()
   end
   if math.random() < 0.5 then loot.med = 1 end
   if math.random() < 0.4 then loot.gren = 1 + math.random(0, 1) end
+  -- armor (the helmet and the vest he wears; he drops them), painkillers and a flash grenade
+  loot.helmet = 0
+  loot.vest = 0
+  loot.boots = 0
+  local ar = math.random()
+  if ar < 0.25 then loot.helmet = 1 elseif ar < 0.37 then loot.helmet = 2 elseif ar < 0.41 then loot.helmet = 3 end
+  ar = math.random()
+  if ar < 0.25 then loot.vest = 1 elseif ar < 0.37 then loot.vest = 2 elseif ar < 0.41 then loot.vest = 3 end
+  if math.random() < 0.15 then loot.boots = 1 end
+  loot.pain = 0
+  if math.random() < 0.3 then loot.pain = 1 end
+  loot.flash = 0
+  if math.random() < 0.2 then loot.flash = 1 end
+  local BOTRED = { 0.30, 0.40, 0.55 }
+  self.redHead = 0
+  if loot.helmet > 0 then self.redHead = BOTRED[loot.helmet] end
+  self.redBody = 0
+  if loot.vest > 0 then self.redBody = BOTRED[loot.vest] end
+  self.blindT = 0
   crate = nil
   looted = false
   lootT = 0
@@ -4658,6 +5016,11 @@ function lootCrate()
   if (loot.att or 0) > 0 then player["addAtt" .. loot.att] = (player["addAtt" .. loot.att] or 0) + 1 end
   if loot.gren > 0 then player.addGren = (player.addGren or 0) + loot.gren end
   if loot.med > 0 then player.addMed = (player.addMed or 0) + loot.med end
+  if (loot.pain or 0) > 0 then player.addPain = (player.addPain or 0) + loot.pain end
+  if (loot.flash or 0) > 0 then player.addFlash = (player.addFlash or 0) + loot.flash end
+  if (loot.helmet or 0) > 0 then player["addHelmet" .. loot.helmet] = (player["addHelmet" .. loot.helmet] or 0) + 1 end
+  if (loot.vest or 0) > 0 then player["addVest" .. loot.vest] = (player["addVest" .. loot.vest] or 0) + 1 end
+  if (loot.boots or 0) > 0 then player["addBoots" .. loot.boots] = (player["addBoots" .. loot.boots] or 0) + 1 end
   playSound("pickup", 0.9, 0.8)
   local t = loot.name
   if loot.med > 0 then t = t .. ", medkit" end
@@ -5187,6 +5550,24 @@ function botBulletVsVehicles(b, ox, oy, oz)
   return false
 end
 
+-- a bullet hurts the player: the armor takes a part of it (helmet = head, vest = chest and stomach, boots = legs) and wears out
+function hurtPlayerBullet(dmg, zone)
+  local red = 0
+  local wf = nil
+  if zone == "head" then
+    red = player.redHead or 0
+    wf = "wearH"
+  elseif zone == "chest" or zone == "stomach" then
+    red = player.redBody or 0
+    wf = "wearV"
+  elseif zone == "leg" then
+    red = player.redLeg or 0
+    wf = "wearB"
+  end
+  if red > 0 and wf ~= nil then player[wf] = (player[wf] or 0) + dmg * 0.5 end
+  player.hp = player.hp - dmg * (1 - red)
+end
+
 function updateBullets(dt)
   for i = #bullets, 1, -1 do
     local b = bullets[i]
@@ -5224,7 +5605,7 @@ function updateBullets(dt)
         vT = t
       end
     end
-    local pHit, pT, pMul = false, 2, 1
+    local pHit, pT, pMul, pZone = false, 2, 1, "chest"
     if not gone and not player.dead then
       local ex, ez = b.x - ox, b.z - oz
       local t = ((player.x - ox) * ex + (player.z - oz) * ez) / (ex * ex + ez * ez + 0.0001)
@@ -5234,7 +5615,7 @@ function updateBullets(dt)
       if dx * dx + dz * dz < 0.8 and math.abs(dy) < 1.1 and (player.diveDepth or 0) < 0.8 then
         pHit = true
         pT = t
-        pMul = zoneMul((oy + (b.y - oy) * t) - player.y, math.sqrt(dx * dx + dz * dz))
+        pMul, pZone = zoneMul((oy + (b.y - oy) * t) - player.y, math.sqrt(dx * dx + dz * dz))
       end
     end
     if vHit or pHit then
@@ -5259,7 +5640,7 @@ function updateBullets(dt)
           hurtVeh(b, vCar)
         else
           vHit = false
-          player.hp = player.hp - (b.dmg or DMG) * pMul * botFall(b)
+          hurtPlayerBullet((b.dmg or DMG) * pMul * botFall(b), pZone)
         end
       elseif pHit and not vHit then
         vHit = false
@@ -5328,13 +5709,16 @@ function update(dt)
   local g = guns[curG]
   local w = BOTW[g.key]
   local fightR = math.max(30, w.engage + 4)
+  -- blinded by a flash grenade: he cannot see, so he does not fight
+  local blind = (self.blindT or 0) > 0
+  if blind then self.blindT = self.blindT - dt end
 
   if zd > zr then
     -- caught in the storm: run for the middle
     self.hp = self.hp - 2 * dt
     mx, mz = -zx / zd, -zz / zd
     self.ry = math.deg(math.atan2(-mx, -mz))
-  elseif (not player.dead) and d < fightR and hasAmmo() then
+  elseif (not player.dead) and d < fightR and hasAmmo() and not blind then
     -- fight: keep the distance of the gun in his hands, strafe, shoot in bursts
     aiming = (not swimming) and reloadT <= 0 and swapT <= 0      -- the gun comes down while he reloads or changes the gun
     self.ry = math.deg(math.atan2(-dx, -dz))
@@ -8631,6 +9015,27 @@ end
             }
             o.collider = 2; o.emit = 0.4f; o.shadow = false
         }
+        // flash grenades, painkillers and armor (helmet, vest, boots): level 1 is common, level 3 is rare
+        var gearN = 0
+        val lvlCol = arrayOf(floatArrayOf(0.45f, 0.5f, 0.4f), floatArrayOf(0.25f, 0.4f, 0.9f), floatArrayOf(0.7f, 0.3f, 0.9f))
+        fun gearBox(x: Float, y: Float, z: Float) {
+            gearN++
+            val r = rnd.nextInt(100)
+            val lvl = if (rnd.nextInt(100) < 55) 1 else if (rnd.nextInt(100) < 78) 2 else 3
+            val o = when {
+                r < 22 -> mk(scene, Shape.SPHERE, "Flash grenade " + gearN, x, y, z, 0.3f, 0.3f, 0.3f, floatArrayOf(0.98f, 0.96f, 0.7f),
+                    BR_AMMO.replace("%F%", "addFlash").replace("%N%", "1"))
+                r < 45 -> mk(scene, Shape.CUBE, "Painkiller " + gearN, x, y, z, 0.22f, 0.3f, 0.22f, floatArrayOf(0.25f, 0.6f, 0.95f),
+                    BR_AMMO.replace("%F%", "addPain").replace("%N%", "1"))
+                r < 65 -> mk(scene, Shape.SPHERE, "Helmet L" + lvl + " " + gearN, x, y, z, 0.4f, 0.32f, 0.4f, lvlCol[lvl - 1],
+                    BR_AMMO.replace("%F%", "addHelmet" + lvl).replace("%N%", "1"))
+                r < 85 -> mk(scene, Shape.CUBE, "Vest L" + lvl + " " + gearN, x, y, z, 0.5f, 0.55f, 0.22f, lvlCol[lvl - 1],
+                    BR_AMMO.replace("%F%", "addVest" + lvl).replace("%N%", "1"))
+                else -> mk(scene, Shape.CUBE, "Boots L" + lvl + " " + gearN, x, y, z, 0.4f, 0.22f, 0.5f, lvlCol[lvl - 1],
+                    BR_AMMO.replace("%F%", "addBoots" + lvl).replace("%N%", "1"))
+            }
+            o.collider = 2; o.emit = 0.45f; o.shadow = false
+        }
         for (l in houseLoot) {
             when (l[3].toInt()) {
                 0 -> medkit(l[0], l[1], l[2])
@@ -8639,12 +9044,14 @@ end
                 else -> grenadePack(l[0], l[1], l[2])
             }
             if (rnd.nextInt(4) == 0) attBox(l[0] + 0.8f, l[1], l[2])
+            if (rnd.nextInt(3) == 0) gearBox(l[0] - 0.8f, l[1], l[2])
         }
         for (t in towerSpots) {
             medkit(t[0] - 1.6f, t[2] + 10f + 0.5f, t[1] - 1.6f)
             ammo(t[0] + 1.6f, t[2] + 10f + 0.5f, t[1] - 1.6f)
             weaponBox(t[0], t[2] + 10f + 0.5f, t[1] + 1.6f, "sniper")
             attBox(t[0] + 1.6f, t[2] + 10f + 0.5f, t[1] + 1.6f, 2)
+            gearBox(t[0] - 1.6f, t[2] + 10f + 0.5f, t[1] + 1.6f)
         }
         var extra = 0
         tries = 0
@@ -8654,12 +9061,13 @@ end
             val z = (rnd.nextFloat() - 0.5f) * 0.8f * map
             val h = ground(x, z) ?: continue
             if (h < seaY + 0.5f) continue
-            when (extra % 5) {
+            when (extra % 6) {
                 0 -> medkit(x, h + 0.5f, z)
                 1 -> ammo(x, h + 0.5f, z)
                 2 -> randomWeapon(x, h + 0.5f, z)
                 3 -> grenadePack(x, h + 0.5f, z)
-                else -> attBox(x, h + 0.5f, z)
+                4 -> attBox(x, h + 0.5f, z)
+                else -> gearBox(x, h + 0.5f, z)
             }
             extra++
         }
