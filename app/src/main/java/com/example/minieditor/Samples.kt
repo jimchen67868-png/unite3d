@@ -1649,7 +1649,7 @@ function enterCar(c, seat)
   if seat == 1 and c.kind == "heli" then
     log("Pilot seat: the rotor spins up. Joystick up / down = forward / back, left / right = turn. CLIMB and DESCEND buttons = height. You can shoot. DRIVE = get out (in the air you jump with a parachute; you can land on roofs)")
   elseif seat == 1 and c.kind == "plane" then
-    log("Pilot seat: joystick up / down = engine power, left / right = steer and bank. Take off: full power along the runway, then hold CLIMB. DESCEND = nose down. DRIVE = get out (after landing and stopping)")
+    log("Pilot seat: joystick up / down = engine power, left / right = steer and bank. Take off: full power along the runway, then hold CLIMB. DESCEND = nose down. DRIVE or JUMP = get out (after landing and stopping; in the air you jump out with a parachute)")
   elseif seat == 1 and c.kind == "tank" then
     log("You sit inside the tank, fully covered. Joystick up / down = forward / back, left / right = turn (also on the spot). The cannon follows the crosshair. FIRE = shell (every 2.5 s). Enemies in front get run over. DRIVE = get out")
   elseif seat == 1 then
@@ -1670,11 +1670,15 @@ function leaveCar(force)
       if (c.glassHits or 0) >= 1 then gl0.opacity = 0.4 else gl0.opacity = 0.12 end
     end
   end
-  if not force and c ~= nil and c.kind == "plane" and ((c.agl or 0) > 1 or math.abs(c.speed or 0) > 5) then
-    log("Land and stop the plane first")
-    return
-  end
   local jumped = false
+  if not force and c ~= nil and c.kind == "plane" then
+    if (c.agl or 0) > 2.5 then
+      jumped = true   -- you jump out of the plane in the air: the parachute opens after a moment
+    elseif (c.agl or 0) > 1 or math.abs(c.speed or 0) > 5 then
+      log("Land and stop the plane first (or jump out when you are high in the air)")
+      return
+    end
+  end
   if not force and c ~= nil and c.kind == "heli" and (c.agl or 0) > 2.5 then
     jumped = true   -- you jump out of the helicopter in the air: the parachute opens after a moment
   end
@@ -5853,6 +5857,10 @@ function start()
   airborne = false
   vyAir = 0
   vyGround = 0
+  flipMode = 0      -- 0 normal, 1 rolling over, 2 lying on its roof
+  flipT = 0
+  flipFrom = 0
+  flipTimer = 0
   heading = self.ry
   self.speed = 0
   self.driven = false
@@ -5913,21 +5921,20 @@ function slide(pl, wx, wz, h, oldH)
   return nx, nz, false
 end
 
--- landing after a jump: a hard landing hurts the vehicle and the people inside
+-- landing after a jump: a thud (no damage)
 function landHit(pl, v)
-  playSound("hit", 0.8, 0.5)
-  if v > 9 then self.pendDmg = (self.pendDmg or 0) + (v - 9) * 12 end
-  if pl ~= nil and pl.car == self.name and v > 11 then pl.hp = pl.hp - (v - 11) * 3 end
+  playSound("hit", 0.6, 0.6)      -- only a thud: a landing does no damage
 end
 
 function update(dt)
   local pl = find("Player")
   local driven = pl ~= nil and pl.car == self.name and pl.seat == 1
   self.driven = driven
+  self.flipped = flipMode ~= 0
   crashT = (crashT or 0) - dt
   if self.wheelsDirty then self.wheelsDirty = false; placed = false end   -- a tyre was shot: put the wheels again
   -- parked and still: nothing to do (this saves a lot of work when there are many vehicles)
-  if not driven and speed == 0 and placed and not airborne and wheelSteer * wheelSteer < 0.01 then return end
+  if not driven and speed == 0 and placed and not airborne and flipMode ~= 1 and wheelSteer * wheelSteer < 0.01 then return end
   -- shot tyres: the car is slower, pulls to the side of the flat tyre and shakes
   local nf = 0
   local lf, rf = 0, 0
@@ -5994,21 +6001,54 @@ function update(dt)
   if gF ~= nil and gB ~= nil and g ~= nil then
     local gnd = math.max(g, (gF + gB) / 2) + 0.55
     local grav = world.gravity or 20
-    if airborne then
+    if flipMode == 1 then
+      -- the car tumbles forward (nose down and over) and lands on its roof
+      flipT = flipT + dt
+      local k = math.min(1, flipT / 0.9)
+      self.rx = flipFrom + (-180 - flipFrom) * k
+      self.y = gnd + 0.9 * math.sin(3.14159 * k) + 0.45 * k
+      speed = speed * (1 - 1.2 * dt)
+      if k >= 1 then
+        flipMode = 2
+        flipTimer = 0
+        speed = 0
+        playSound("hit", 0.9, 0.5)
+      end
+    elseif flipMode == 2 then
+      -- on its roof like in PUBG: it stays like this (it is never put back on its wheels), and you can still drive it
+      self.rx = -180
+      self.y = gnd + 0.45
+    elseif airborne then
       -- in the air: gravity pulls it down, it keeps its speed and its direction, and the nose follows the way it flies
       vyAir = vyAir - grav * dt
       local ny = self.y + vyAir * dt
+      if self.waterY ~= nil and ny < self.waterY then
+        -- it falls into water: a splash, and the water slows the fall (no hard landing on the bottom)
+        if self.y >= self.waterY then playSound("splash", 0.9, 0.8) end
+        vyAir = math.max(vyAir * (1 - 5 * dt), -5)
+        ny = self.y + vyAir * dt
+      end
       local want = math.deg(math.atan2(vyAir, math.max(1, math.abs(speed))))
       self.rx = self.rx + (want - self.rx) * math.min(1, 3 * dt)
       if ny <= gnd then
         -- it lands
         local hitV = -vyAir
         ny = gnd
-        self.rx = math.deg(math.atan2(gF - gB, 3.8))
+        local airRx = self.rx
+        local slope = math.deg(math.atan2(gF - gB, 3.8))
         airborne = false
         vyGround = 0
         vyAir = 0
-        if hitV > 7 then landHit(pl, hitV) end
+        if airRx - slope < -38 and hitV > 6 then
+          -- it comes down too steeply on its nose: it flips over (and you can still drive it)
+          flipMode = 1
+          flipT = 0
+          flipFrom = airRx
+          log("The car flipped over!")
+        else
+          self.rx = slope
+          if hitV > 7 then landHit(pl, hitV) end
+        end
       end
       self.y = ny
     else
@@ -6143,11 +6183,9 @@ function slide(pl, wx, wz, h, oldH)
   return nx, nz, false
 end
 
--- landing after a jump: a hard landing hurts the vehicle and the people inside
+-- landing after a jump: a thud (no damage)
 function landHit(pl, v)
-  playSound("hit", 0.8, 0.5)
-  if v > 9 then self.pendDmg = (self.pendDmg or 0) + (v - 9) * 12 end
-  if pl ~= nil and pl.car == self.name and v > 11 then pl.hp = pl.hp - (v - 11) * 3 end
+  playSound("hit", 0.6, 0.6)      -- only a thud: a landing does no damage
 end
 
 function update(dt)
@@ -6214,6 +6252,12 @@ function update(dt)
       -- in the air: gravity pulls it down, it keeps its speed and its direction, and the nose follows the way it flies
       vyAir = vyAir - grav * dt
       local ny = self.y + vyAir * dt
+      if self.waterY ~= nil and ny < self.waterY then
+        -- it falls into water: a splash, and the water slows the fall (no hard landing on the bottom)
+        if self.y >= self.waterY then playSound("splash", 0.9, 0.8) end
+        vyAir = math.max(vyAir * (1 - 5 * dt), -5)
+        ny = self.y + vyAir * dt
+      end
       local want = math.deg(math.atan2(vyAir, math.max(1, math.abs(speed))))
       self.rx = self.rx + (want - self.rx) * math.min(1, 3 * dt)
       if ny <= gnd then
@@ -6801,11 +6845,9 @@ function slide(pl, wx, wz, h, oldH)
   return nx, nz, false
 end
 
--- landing after a jump: a hard landing hurts the vehicle and the people inside
+-- landing after a jump: a thud (no damage)
 function landHit(pl, v)
-  playSound("hit", 0.8, 0.5)
-  if v > 9 then self.pendDmg = (self.pendDmg or 0) + (v - 9) * 12 end
-  if pl ~= nil and pl.car == self.name and v > 11 then pl.hp = pl.hp - (v - 11) * 3 end
+  playSound("hit", 0.6, 0.6)      -- only a thud: a landing does no damage
 end
 
 function update(dt)
@@ -6873,6 +6915,12 @@ function update(dt)
       -- in the air: gravity pulls it down, it keeps its speed and its direction, and the nose follows the way it flies
       vyAir = vyAir - grav * dt
       local ny = self.y + vyAir * dt
+      if self.waterY ~= nil and ny < self.waterY then
+        -- it falls into water: a splash, and the water slows the fall (no hard landing on the bottom)
+        if self.y >= self.waterY then playSound("splash", 0.9, 0.8) end
+        vyAir = math.max(vyAir * (1 - 5 * dt), -5)
+        ny = self.y + vyAir * dt
+      end
       local want = math.deg(math.atan2(vyAir, math.max(1, math.abs(speed))))
       self.rx = self.rx + (want - self.rx) * math.min(1, 3 * dt)
       if ny <= gnd then
@@ -6913,6 +6961,22 @@ function update(dt)
         if ex * ex + ez * ez < 4.5 then
           e.hp = e.hp - 150 * dt
           if e.hp <= 0 then log("Enemy run over!") end
+        end
+      end
+    end
+  end
+  -- a moving tank that drives into another vehicle blows it up (only other tanks stand it)
+  if driven and math.abs(speed) > 2 and pl ~= nil then
+    if tankCars == nil then tankCars = findAll("DRIVABLE" .. "-VEHICLE") or {} end
+    for i = 1, #tankCars do
+      local c = tankCars[i]
+      if c ~= nil and c.name ~= self.name and c.kind ~= "tank" and not c.wrecked and math.abs(c.y - self.y) < 3 and time - (c.crushedT or -99) > 3 then
+        local ddx, ddz = c.x - nx, c.z - nz
+        if ddx * ddx + ddz * ddz < 20 then
+          c.crushedT = time
+          -- the player script makes the real explosion (fire ball, smoke, damage to the vehicle) from this note
+          pl.blastQ = (pl.blastQ or "") .. math.floor(c.x * 100) / 100 .. "," .. math.floor((c.y + 0.5) * 100) / 100 .. "," .. math.floor(c.z * 100) / 100 .. ",3.5,500,0;"
+          log("Vehicle crushed by the tank!")
         end
       end
     end
