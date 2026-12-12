@@ -1042,6 +1042,23 @@ function useMedkit()
   end
 end
 
+-- the storm for the info line: phase, what it does, how long, and how far the safe zone is
+function zoneText()
+  local t = "Zone " .. (zone.stage or 1) .. " " .. (zone.state or "") .. " " .. math.ceil(zone.timeLeft or 0) .. "s"
+  if zone.nextX ~= nil then
+    local dx, dz = zone.nextX - self.x, zone.nextZ - self.z
+    local d = math.sqrt(dx * dx + dz * dz) - (zone.nextR or 0)
+    if d > 0 then
+      local names = { "N", "NE", "E", "SE", "S", "SW", "W", "NW" }
+      local idx = math.floor((math.deg(math.atan2(dx, -dz)) + 22.5) / 45) % 8 + 1
+      t = t .. "  safe zone " .. math.floor(d) .. " m " .. names[idx]
+    else
+      t = t .. "  inside the safe zone"
+    end
+  end
+  return t
+end
+
 -- ===== armor, painkillers and flash grenades =====
 -- how much of a hit the piece takes off (0 when you wear none or it is broken)
 function armorRed(kind)
@@ -4570,7 +4587,7 @@ function update(dt)
   statT = statT - dt
   if statT <= 0 and not over then
     statT = 8
-    log("HP " .. math.floor(self.hp) .. "   " .. W.name .. " " .. mag .. "/" .. reserve .. "   Grenades " .. grenades .. " Smoke " .. smokes .. " Fire " .. fires .. "   Medkits " .. medkits .. "   Flash " .. flashes .. "  Pain " .. painkillers .. " (boost " .. math.floor(boost) .. ")   Armor " .. armorText() .. "   Enemies " .. countAlive() .. "   Zone " .. math.floor(zone.radius or 0))
+    log("HP " .. math.floor(self.hp) .. "   " .. W.name .. " " .. mag .. "/" .. reserve .. "   Grenades " .. grenades .. " Smoke " .. smokes .. " Fire " .. fires .. "   Medkits " .. medkits .. "   Flash " .. flashes .. "  Pain " .. painkillers .. " (boost " .. math.floor(boost) .. ")   Armor " .. armorText() .. "   Enemies " .. countAlive() .. "   " .. zoneText())
   end
 end
 """
@@ -5181,12 +5198,14 @@ function pickTarget()
   local d = 6 + math.random() * 12
   tx = self.x + math.cos(a) * d
   tz = self.z + math.sin(a) * d
-  local zx, zz = tx - zone.x, tz - zone.z
+  -- he stays inside the NEXT safe circle (the white one), so the soldiers move in before the blue wall comes
+  local ncx, ncz = zone.nextX or zone.x, zone.nextZ or zone.z
+  local zx, zz = tx - ncx, tz - ncz
   local zd = math.sqrt(zx * zx + zz * zz) + 0.001
-  local zr = (zone.radius or 30) - 3
+  local zr = math.max(2, (zone.nextR or zone.radius or 30) - 3)
   if zd > zr then
-    tx = zone.x + zx / zd * zr
-    tz = zone.z + zz / zd * zr
+    tx = ncx + zx / zd * zr
+    tz = ncz + zz / zd * zr
   end
   wanderT = 4 + math.random() * 4
   -- now and then go for a swim: look for deep water close by
@@ -5197,8 +5216,8 @@ function pickTarget()
       local px, pz = self.x + math.cos(a2) * d2, self.z + math.sin(a2) * d2
       local w = waterHeight(px, pz)
       if w ~= nil and w - groundHeight(px, pz) > 1.6 then
-        local zx2, zz2 = px - zone.x, pz - zone.z
-        if math.sqrt(zx2 * zx2 + zz2 * zz2) < (zone.radius or 30) - 3 then
+        local zx2, zz2 = px - ncx, pz - ncz
+        if math.sqrt(zx2 * zx2 + zz2 * zz2) < zr then
           tx = px
           tz = pz
           wanderT = 8
@@ -5715,8 +5734,10 @@ function update(dt)
 
   if zd > zr then
     -- caught in the storm: run for the middle
-    self.hp = self.hp - 2 * dt
-    mx, mz = -zx / zd, -zz / zd
+    self.hp = self.hp - (zone.dps or 2) * dt
+    local tzx, tzz = (zone.nextX or zone.x) - self.x, (zone.nextZ or zone.z) - self.z
+    local tzd = math.sqrt(tzx * tzx + tzz * tzz) + 0.001
+    mx, mz = tzx / tzd, tzz / tzd
     self.ry = math.deg(math.atan2(-mx, -mz))
   elseif (not player.dead) and d < fightR and hasAmmo() and not blind then
     -- fight: keep the distance of the gun in his hands, strafe, shoot in bursts
@@ -6815,7 +6836,7 @@ function update(dt)
 end
 """
 
-    private val BR_ZONE = """-- The storm: a ring of blue posts that closes in. Standing outside it hurts.
+    private val BR_ZONE = """-- The storm: a see-through blue wall (a ring of flat panels side by side) that closes in. Standing outside it hurts.
 local NPOSTS = 40
 local stages = { { 35, 25, 22 }, { 30, 20, 12 }, { 25, 20, 5 } }
 
@@ -6850,79 +6871,163 @@ function aircraftHint()
   if #parts > 0 then log("Nearest: " .. table.concat(parts, ",  ")) end
 end
 
+-- the storm works in phases like PUBG: the next safe zone is chosen in a new place inside the blue one (it is not drawn:
+-- the info line tells where it is), the blue wall waits, then shrinks to it. Every phase the storm hurts more.
+local DPS = { 1.5, 2, 3, 4, 6, 8, 10, 12 }     -- damage per second outside the blue zone in phase 1, 2, 3 ...
+
+-- the next safe circle (nx, nz, nr) lies inside the blue one, in a random place on land when possible
+function chooseNext()
+  local st = stages[stage]
+  if st == nil then
+    nx = cx
+    nz = cz
+    nr = r
+    return
+  end
+  nr = st[3]
+  local fx, fz = cx, cz
+  for k = 1, 12 do
+    local a = math.random() * 6.2832
+    local d = math.random() * math.max(0, r - nr) * 0.85
+    local x, z = cx + math.cos(a) * d, cz + math.sin(a) * d
+    if k == 1 then
+      fx = x
+      fz = z
+    end
+    local w = waterHeight(x, z)
+    if w == nil or groundHeight(x, z) > w then
+      nx = x
+      nz = z
+      return
+    end
+  end
+  nx = fx
+  nz = fz
+end
+
 function start()
   r = 38
   self.radius = r
   stage = 1
   phase = "wait"
   pt = stages[1][1]
+  cx = self.x
+  cz = self.z
+  fromX = cx
+  fromZ = cz
   fromR = r
+  warned = 0
   hurtT = 0
   player = find("Player")
+  chooseNext()
   posts = {}
+  -- the wall is made of flat panels side by side (no gaps), turned along the circle; the panels are see-through
   for i = 1, NPOSTS do
     local ok, p = pcall(spawn, "cube", self.x, 8, self.z)
     if ok then
       p.sx = 0.7
       p.sy = 16
       p.sz = 0.7
-      p.r = 0.25
-      p.g = 0.55
-      p.b = 1
-      p.emit = 0.8
+      p.collider = 0
       p.shadow = false
-      p.opacity = 0.4
+      p.r = 0.2
+      p.g = 0.5
+      p.b = 1
+      p.emit = 0.9
+      p.opacity = 0.3
       posts[#posts + 1] = p
     end
   end
   log("BATTLE ROYALE!  8 enemies on the island. Stay inside the blue ring, find medkits and ammo.")
   log("Joystick = move, drag screen = look, hold FIRE, RELOAD, JUMP, VIEW = 1st/3rd person.")
+  log("The blue zone will shrink to a new safe zone. First shrink in " .. pt .. " seconds.")
   aircraftHint()
 end
 
 function update(dt)
-  if stage <= #stages then
-    local st = stages[stage]
+  local st = stages[stage]
+  if st ~= nil then
     pt = pt - dt
     if phase == "wait" then
+      self.state = "closes in"
+      if st[1] > 40 and pt <= 30 and warned < 1 then
+        warned = 1
+        log("The blue zone shrinks in 30 seconds. Get to the safe zone!")
+      end
+      if pt <= 10 and warned < 2 then
+        warned = 2
+        log("10 seconds! The blue zone is about to shrink.")
+      end
       if pt <= 0 then
         phase = "shrink"
         pt = st[2]
+        fromX = cx
+        fromZ = cz
         fromR = r
-        log("The storm is closing in!")
+        log("The blue zone is shrinking! Get inside the new safe zone.")
       end
     else
+      self.state = "SHRINKING"
       local f = 1 - math.max(pt, 0) / st[2]
-      r = fromR + (st[3] - fromR) * f
+      cx = fromX + (nx - fromX) * f
+      cz = fromZ + (nz - fromZ) * f
+      r = fromR + (nr - fromR) * f
       if pt <= 0 then
-        r = st[3]
+        cx = nx
+        cz = nz
+        r = nr
         stage = stage + 1
         phase = "wait"
+        warned = 0
         if stages[stage] ~= nil then
           pt = stages[stage][1]
-          log("Next storm in " .. pt .. " seconds")
+          chooseNext()
+          log("Phase " .. stage .. ": a new safe zone is set. The blue zone shrinks in " .. pt .. " seconds.")
+        else
+          pt = 0
+          nx = cx
+          nz = cz
+          nr = r
+          log("Final circle! Only one can stay.")
         end
       end
     end
+  else
+    self.state = "final circle"
+    pt = 0
   end
+  -- what the other scripts read
+  self.x = cx
+  self.z = cz
   self.radius = r
+  self.nextX = nx
+  self.nextZ = nz
+  self.nextR = nr
+  self.stage = math.min(stage, #stages)
+  self.timeLeft = math.max(pt, 0)
+  self.dps = DPS[math.min(stage, #DPS)]
 
+  -- the blue wall: every panel sits on the circle, turned along it, as wide as the gap to the next one; the see-through blue ripples like a wave
+  local tt = time or 0
   local n = #posts
+  local cw = 2 * r * math.sin(3.14159 / math.max(n, 3)) * 1.08
   for i = 1, n do
     local a = (i - 1) / n * 6.2832
     local p = posts[i]
-    p.x = self.x + math.cos(a) * r
-    p.z = self.z + math.sin(a) * r
+    p.x = cx + math.cos(a) * r
+    p.z = cz + math.sin(a) * r
+    p.ry = -math.deg(a)
+    p.sz = cw
+    p.opacity = 0.2 + 0.12 * (0.5 + 0.5 * math.sin(tt * 1.6 - i * 0.4))
   end
-
   if not player.dead then
-    local dx, dz = player.x - self.x, player.z - self.z
+    local dx, dz = player.x - cx, player.z - cz
     if dx * dx + dz * dz > r * r then
-      player.hp = player.hp - 3 * dt
+      player.hp = player.hp - self.dps * dt
       hurtT = hurtT - dt
       if hurtT <= 0 then
         hurtT = 3
-        log("You are in the storm! Run to the middle!")
+        log("You are in the blue zone! Run into the safe zone!  (" .. self.dps .. " damage per second)")
       end
     end
   end
