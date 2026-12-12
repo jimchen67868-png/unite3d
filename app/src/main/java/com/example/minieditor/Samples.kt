@@ -5850,6 +5850,9 @@ WOFF = { { -0.98, -0.15, -1.35 }, { 0.98, -0.15, -1.35 }, { -0.98, -0.15, 1.35 }
 
 function start()
   speed = 0
+  airborne = false
+  vyAir = 0
+  vyGround = 0
   heading = self.ry
   self.speed = 0
   self.driven = false
@@ -5910,6 +5913,13 @@ function slide(pl, wx, wz, h, oldH)
   return nx, nz, false
 end
 
+-- landing after a jump: a hard landing hurts the vehicle and the people inside
+function landHit(pl, v)
+  playSound("hit", 0.8, 0.5)
+  if v > 9 then self.pendDmg = (self.pendDmg or 0) + (v - 9) * 12 end
+  if pl ~= nil and pl.car == self.name and v > 11 then pl.hp = pl.hp - (v - 11) * 3 end
+end
+
 function update(dt)
   local pl = find("Player")
   local driven = pl ~= nil and pl.car == self.name and pl.seat == 1
@@ -5917,7 +5927,7 @@ function update(dt)
   crashT = (crashT or 0) - dt
   if self.wheelsDirty then self.wheelsDirty = false; placed = false end   -- a tyre was shot: put the wheels again
   -- parked and still: nothing to do (this saves a lot of work when there are many vehicles)
-  if not driven and speed == 0 and placed and wheelSteer * wheelSteer < 0.01 then return end
+  if not driven and speed == 0 and placed and not airborne and wheelSteer * wheelSteer < 0.01 then return end
   -- shot tyres: the car is slower, pulls to the side of the flat tyre and shakes
   local nf = 0
   local lf, rf = 0, 0
@@ -5933,6 +5943,10 @@ function update(dt)
     throttle = input.joyY
     steer = input.joyX
   end
+  if airborne then      -- in the air there is no gas, no brake and no steering
+    throttle = 0
+    steer = 0
+  end
   if throttle > 0.1 then
     local a = 15 * throttle * (1 - 0.15 * nf)
     if speed < 0 then a = a + 14 end
@@ -5944,7 +5958,7 @@ function update(dt)
       speed = speed + 11 * throttle * dt
     end
   else
-    local drag = 7 * dt
+    local drag = (airborne and 0.4 or 7) * dt
     if speed > 0 then speed = math.max(0, speed - drag) else speed = math.min(0, speed + drag) end
   end
   speed = math.max(-9, math.min(30 * (1 - 0.2 * nf), speed))
@@ -5978,8 +5992,38 @@ function update(dt)
   local gB = groundHeight(nx - fx * 1.9, nz - fz * 1.9)
   local g = groundHeight(nx, nz)
   if gF ~= nil and gB ~= nil and g ~= nil then
-    self.rx = math.deg(math.atan2(gF - gB, 3.8))
-    self.y = math.max(g, (gF + gB) / 2) + 0.55
+    local gnd = math.max(g, (gF + gB) / 2) + 0.55
+    local grav = world.gravity or 20
+    if airborne then
+      -- in the air: gravity pulls it down, it keeps its speed and its direction, and the nose follows the way it flies
+      vyAir = vyAir - grav * dt
+      local ny = self.y + vyAir * dt
+      local want = math.deg(math.atan2(vyAir, math.max(1, math.abs(speed))))
+      self.rx = self.rx + (want - self.rx) * math.min(1, 3 * dt)
+      if ny <= gnd then
+        -- it lands
+        local hitV = -vyAir
+        ny = gnd
+        self.rx = math.deg(math.atan2(gF - gB, 3.8))
+        airborne = false
+        vyGround = 0
+        vyAir = 0
+        if hitV > 7 then landHit(pl, hitV) end
+      end
+      self.y = ny
+    else
+      -- on the ground it follows the hills; but when the ground drops away faster than gravity pulls (a crest, a ramp) and it is fast, it takes off
+      local ballistic = self.y + vyGround * dt - 0.5 * grav * dt * dt
+      if math.abs(speed) > 6 and gnd < ballistic - 0.15 then
+        airborne = true
+        vyAir = vyGround
+        self.y = ballistic
+      else
+        self.rx = math.deg(math.atan2(gF - gB, 3.8))
+        vyGround = math.max(-25, math.min(25, (gnd - self.y) / dt))
+        self.y = gnd
+      end
+    end
   end
   self.x = nx
   self.z = nz
@@ -6030,6 +6074,9 @@ SEATS = { { 0, 0.25, 0.46 }, { 0, 0.7, 0.46 } }
 
 function start()
   speed = 0
+  airborne = false
+  vyAir = 0
+  vyGround = 0
   heading = self.ry
   self.speed = 0
   self.driven = false
@@ -6096,18 +6143,29 @@ function slide(pl, wx, wz, h, oldH)
   return nx, nz, false
 end
 
+-- landing after a jump: a hard landing hurts the vehicle and the people inside
+function landHit(pl, v)
+  playSound("hit", 0.8, 0.5)
+  if v > 9 then self.pendDmg = (self.pendDmg or 0) + (v - 9) * 12 end
+  if pl ~= nil and pl.car == self.name and v > 11 then pl.hp = pl.hp - (v - 11) * 3 end
+end
+
 function update(dt)
   local pl = find("Player")
   local driven = pl ~= nil and pl.car == self.name and pl.seat == 1
   self.driven = driven
   crashT = (crashT or 0) - dt
   -- parked and still: nothing to do (this saves a lot of work when there are many vehicles)
-  if not driven and speed == 0 and placed and wheelSteer * wheelSteer < 0.01 then return end
+  if not driven and speed == 0 and placed and not airborne and wheelSteer * wheelSteer < 0.01 then return end
   local throttle = 0
   local steer = 0
   if driven and input.joyActive and not self.engineOff then
     throttle = input.joyY
     steer = input.joyX
+  end
+  if airborne then      -- in the air there is no gas, no brake and no steering
+    throttle = 0
+    steer = 0
   end
   if throttle > 0.1 then
     local a = 20 * throttle
@@ -6120,7 +6178,7 @@ function update(dt)
       speed = speed + 9 * throttle * dt
     end
   else
-    local drag = 6 * dt
+    local drag = (airborne and 0.4 or 6) * dt
     if speed > 0 then speed = math.max(0, speed - drag) else speed = math.min(0, speed + drag) end
   end
   speed = math.max(-5, math.min(36, speed))
@@ -6150,8 +6208,38 @@ function update(dt)
   local gB = groundHeight(nx - fx * 0.85, nz - fz * 0.85)
   local g = groundHeight(nx, nz)
   if gF ~= nil and gB ~= nil and g ~= nil then
-    self.rx = math.deg(math.atan2(gF - gB, 1.7))
-    self.y = math.max(g, (gF + gB) / 2) + 0.62
+    local gnd = math.max(g, (gF + gB) / 2) + 0.62
+    local grav = world.gravity or 20
+    if airborne then
+      -- in the air: gravity pulls it down, it keeps its speed and its direction, and the nose follows the way it flies
+      vyAir = vyAir - grav * dt
+      local ny = self.y + vyAir * dt
+      local want = math.deg(math.atan2(vyAir, math.max(1, math.abs(speed))))
+      self.rx = self.rx + (want - self.rx) * math.min(1, 3 * dt)
+      if ny <= gnd then
+        -- it lands
+        local hitV = -vyAir
+        ny = gnd
+        self.rx = math.deg(math.atan2(gF - gB, 1.7))
+        airborne = false
+        vyGround = 0
+        vyAir = 0
+        if hitV > 7 then landHit(pl, hitV) end
+      end
+      self.y = ny
+    else
+      -- on the ground it follows the hills; but when the ground drops away faster than gravity pulls (a crest, a ramp) and it is fast, it takes off
+      local ballistic = self.y + vyGround * dt - 0.5 * grav * dt * dt
+      if math.abs(speed) > 6 and gnd < ballistic - 0.15 then
+        airborne = true
+        vyAir = vyGround
+        self.y = ballistic
+      else
+        self.rx = math.deg(math.atan2(gF - gB, 1.7))
+        vyGround = math.max(-25, math.min(25, (gnd - self.y) / dt))
+        self.y = gnd
+      end
+    end
   end
   self.x = nx
   self.z = nz
@@ -6626,6 +6714,9 @@ end
 
 function start()
   speed = 0
+  airborne = false
+  vyAir = 0
+  vyGround = 0
   heading = self.ry
   self.speed = 0
   self.driven = false
@@ -6710,6 +6801,13 @@ function slide(pl, wx, wz, h, oldH)
   return nx, nz, false
 end
 
+-- landing after a jump: a hard landing hurts the vehicle and the people inside
+function landHit(pl, v)
+  playSound("hit", 0.8, 0.5)
+  if v > 9 then self.pendDmg = (self.pendDmg or 0) + (v - 9) * 12 end
+  if pl ~= nil and pl.car == self.name and v > 11 then pl.hp = pl.hp - (v - 11) * 3 end
+end
+
 function update(dt)
   local pl = find("Player")
   local driven = pl ~= nil and pl.car == self.name and pl.seat == 1
@@ -6717,12 +6815,16 @@ function update(dt)
   crashT = crashT - dt
   local rc = self.recoil or 0
   -- parked and still: nothing to do
-  if not driven and speed == 0 and placed and rc <= 0 then return end
+  if not driven and speed == 0 and placed and not airborne and rc <= 0 then return end
   if rc > 0 then self.recoil = math.max(0, rc - dt * 2.5) end
   local throttle, steer = 0, 0
   if driven and input.joyActive and not self.engineOff then
     throttle = input.joyY
     steer = input.joyX
+  end
+  if airborne then      -- in the air there is no gas, no brake and no steering
+    throttle = 0
+    steer = 0
   end
   if throttle > 0.1 then
     local a = 7 * throttle
@@ -6735,7 +6837,7 @@ function update(dt)
       speed = speed + 5 * throttle * dt
     end
   else
-    local drag = 6 * dt
+    local drag = (airborne and 0.4 or 6) * dt
     if speed > 0 then speed = math.max(0, speed - drag) else speed = math.min(0, speed + drag) end
   end
   speed = clamp(speed, -5, 11)
@@ -6765,8 +6867,38 @@ function update(dt)
   local gB = groundHeight(nx - fx * 2.6, nz - fz * 2.6)
   local g = groundHeight(nx, nz)
   if gF ~= nil and gB ~= nil and g ~= nil then
-    self.rx = math.deg(math.atan2(gF - gB, 5.2))
-    self.y = math.max(g, (gF + gB) / 2) + 0.75
+    local gnd = math.max(g, (gF + gB) / 2) + 0.75
+    local grav = world.gravity or 20
+    if airborne then
+      -- in the air: gravity pulls it down, it keeps its speed and its direction, and the nose follows the way it flies
+      vyAir = vyAir - grav * dt
+      local ny = self.y + vyAir * dt
+      local want = math.deg(math.atan2(vyAir, math.max(1, math.abs(speed))))
+      self.rx = self.rx + (want - self.rx) * math.min(1, 3 * dt)
+      if ny <= gnd then
+        -- it lands
+        local hitV = -vyAir
+        ny = gnd
+        self.rx = math.deg(math.atan2(gF - gB, 5.2))
+        airborne = false
+        vyGround = 0
+        vyAir = 0
+        if hitV > 7 then landHit(pl, hitV) end
+      end
+      self.y = ny
+    else
+      -- on the ground it follows the hills; but when the ground drops away faster than gravity pulls (a crest, a ramp) and it is fast, it takes off
+      local ballistic = self.y + vyGround * dt - 0.5 * grav * dt * dt
+      if math.abs(speed) > 6 and gnd < ballistic - 0.15 then
+        airborne = true
+        vyAir = vyGround
+        self.y = ballistic
+      else
+        self.rx = math.deg(math.atan2(gF - gB, 5.2))
+        vyGround = math.max(-25, math.min(25, (gnd - self.y) / dt))
+        self.y = gnd
+      end
+    end
   end
   self.x = nx
   self.z = nz
