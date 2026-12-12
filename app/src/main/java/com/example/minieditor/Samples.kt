@@ -7050,6 +7050,7 @@ function start()
   fromR = r
   warned = 0
   hurtT = 0
+  lastOp = self.opacity
   lastCx = -99999
   lastCz = -99999
   lastR = -1
@@ -7071,7 +7072,7 @@ function start()
       p.g = 0.55
       p.b = 1
       p.emit = 0
-      p.opacity = 0.55
+      p.opacity = self.opacity      -- the opacity of the "Zone" object in the editor is the opacity of the wall
       posts[#posts + 1] = p
     end
   end
@@ -7132,6 +7133,11 @@ function update(dt)
   else
     self.state = "final circle"
     pt = 0
+  end
+  -- the opacity of this "Zone" object (set it in the editor) is the opacity of the blue wall: 0.2 very see-through ... 1 solid
+  if self.opacity ~= lastOp then
+    lastOp = self.opacity
+    for i = 1, #posts do posts[i].opacity = lastOp end
   end
   -- what the other scripts read
   self.x = cx
@@ -9392,6 +9398,7 @@ end
         // ---- storm controller (hidden under the ground at the storm centre) ----
         val zone = mk(scene, Shape.SPHERE, "Zone", zcx, -3f, zcz, 0.3f, 0.3f, 0.3f, floatArrayOf(0.3f, 0.5f, 1f), zoneScript)
         zone.shadow = false
+        zone.opacity = 0.55f      // the opacity of the blue storm wall: select "Zone" in the editor to change it
 
         scene.addJoystick()
         scene.addButton()?.let { it.name = "Jump"; it.x = 90f; it.y = 48f; it.sx = 0.9f }
