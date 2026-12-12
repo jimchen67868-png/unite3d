@@ -66,6 +66,7 @@ class MainActivity : Activity(), SensorEventListener {
     private lateinit var moreRows: LinearLayout
     private lateinit var crosshair: CrosshairView
     private lateinit var bagView: BagView
+    private lateinit var settingsView: SettingsView
     private var bagTap = ""
     private lateinit var scope: ScopeView
     private var toolbarShowTab: (Int) -> Unit = {}   // opens a toolbar tab by number (1 = Play)
@@ -602,6 +603,12 @@ end
         root.addView(crosshair, FrameLayout.LayoutParams(dp(70), dp(70), Gravity.CENTER))
         bagView = BagView(this) { k -> bagTap = k }.apply { visibility = View.GONE }
         root.addView(bagView, FrameLayout.LayoutParams(-1, -1))
+        // the settings screen (the gear in the corner): sound, look sensitivity, graphics, button size / opacity and place
+        GameSettings.load(this)
+        settingsView = SettingsView(this).apply { visibility = View.GONE }
+        settingsView.controls = { controlBoxes() }
+        settingsView.onApply = { applySettings() }
+        root.addView(settingsView, FrameLayout.LayoutParams(-1, -1))
         buildPointEditViews()
         buildZoomButtons()
         // Build > round shapes: the models are made from text the first time and kept
@@ -1070,8 +1077,9 @@ end
             if ((scope.visibility == View.VISIBLE) != scoped) scope.visibility = if (scoped) View.VISIBLE else View.GONE
             val wantCross = !scoped   // the crosshair is shown in 1st and 3rd person (the scope has its own)
             if ((crosshair.visibility == View.VISIBLE) != wantCross) crosshair.visibility = if (wantCross) View.VISIBLE else View.GONE
-            val dt = if (lastFrame == 0L) 0.016f
+            val dt0 = if (lastFrame == 0L) 0.016f
             else ((frameTimeNanos - lastFrame) / 1_000_000_000f).coerceAtMost(0.1f)
+            val dt = if (GameSettings.paused) 0f else dt0      // the game stands still while the settings screen is open
             lastFrame = frameTimeNanos
             perfFrames++
             if (perfLast != 0L && frameTimeNanos - perfLast > perfWorst) perfWorst = frameTimeNanos - perfLast
@@ -1183,7 +1191,7 @@ end
         val bs = scene.objects.filter { o -> o.shape == Shape.BUTTON }
         for (i in 0 until minOf(bs.size, buttonViews.size)) {
             val v = buttonViews[i]
-            val show = bs[i].opacity > 0.05f
+            val show = bs[i].opacity > 0.05f || GameSettings.layoutMode      // while you move the buttons, all of them show
             if (show && v.visibility != View.VISIBLE) v.visibility = View.VISIBLE
             if (!show && v.visibility != View.GONE) { v.reset(); v.visibility = View.GONE }
         }
@@ -1201,6 +1209,7 @@ end
             val v = buttonViews[i]
             val down = v.pressedNow
             val press = v.consumePress()
+            if (press && b.name.equals("Settings", true)) settingsView.openPanel()      // the settings button of the scene
             held[b.name] = down
             pressed[b.name] = press
             if (b.name.startsWith("jump", true)) { j = down; jp = press }
@@ -1258,6 +1267,7 @@ end
         logLines.clear(); showLog()
         playing = true
         editor.playing = true
+        settingsView.visibility = View.VISIBLE
         reportAccessibility()
         joystick.reset()
         buttonViews.forEach { it.reset() }
@@ -1290,6 +1300,8 @@ end
         if (!playing) return
         playing = false
         editor.playing = false
+        settingsView.closeAll()
+        settingsView.visibility = View.GONE
         crosshair.visibility = View.GONE
         zoomBar.visibility = View.VISIBLE
         joystick.reset()
@@ -2553,6 +2565,27 @@ end
         ensureWaterLoop()
     }
 
+    /** The stick and the buttons that are on the screen now, for the settings screen (it lets you move them). */
+    private fun controlBoxes(): List<CtlBox> {
+        val out = ArrayList<CtlBox>()
+        val l = IntArray(2)
+        fun add(name: String, v: View) {
+            if (v.visibility != View.VISIBLE || v.width == 0) return
+            v.getLocationInWindow(l)
+            out.add(CtlBox(name, android.graphics.RectF(l[0].toFloat(), l[1].toFloat(), (l[0] + v.width).toFloat(), (l[1] + v.height).toFloat())))
+        }
+        scene.objects.firstOrNull { it.shape == Shape.JOYSTICK }?.let { add(it.name, joystick) }
+        val bs = scene.objects.filter { o -> o.shape == Shape.BUTTON }
+        for (i in 0 until minOf(bs.size, buttonViews.size)) add(bs[i].name, buttonViews[i])
+        return out
+    }
+
+    /** Something changed in the settings screen: place the buttons again and set the music volume. */
+    private fun applySettings() {
+        refreshJoystick()
+        audio?.applyVolumes()
+    }
+
     /** Shows screen controls (Joystick, Jump button): a faint preview while editing, live while playing. */
     private fun refreshJoystick() {
         val j = scene.objects.firstOrNull { it.shape == Shape.JOYSTICK }
@@ -2561,7 +2594,7 @@ end
         } else {
             joystick.visibility = View.VISIBLE
             joystick.interactive = playing
-            joystick.alpha = if (playing) 1f else 0.45f
+            joystick.alpha = if (playing) GameSettings.btnOpacity else 0.45f
             placeControl(joystick, j, (150 * JoystickView.ZONE).toInt())
         }
         val bs = scene.objects.filter { o -> o.shape == Shape.BUTTON }
@@ -2571,9 +2604,9 @@ end
             if (i >= bs.size) {
                 if (v.visibility != View.GONE) { v.reset(); v.visibility = View.GONE }
             } else {
-                v.visibility = if (!playing || bs[i].opacity > 0.05f) View.VISIBLE else View.GONE
+                v.visibility = if (!playing || bs[i].opacity > 0.05f || GameSettings.layoutMode) View.VISIBLE else View.GONE
                 v.interactive = playing
-                v.alpha = if (playing) 1f else 0.45f
+                v.alpha = if (playing) GameSettings.btnOpacity else 0.45f
                 v.label = bs[i].name.uppercase().take(10)
                 placeControl(v, bs[i], 90)
             }
@@ -2584,15 +2617,18 @@ end
         val w = root.width
         val h = root.height
         if (w == 0 || h == 0) return
-        val size = (dp(baseDp) * o.sx.coerceIn(0.4f, 2.5f)).toInt()
-        var left = (o.x.coerceIn(0f, 100f) / 100f * w - size / 2f).toInt()
+        // the settings screen can change the size and the place of every control
+        val ov = if (playing) GameSettings.pos(o.name) else null
+        val scl = if (playing) GameSettings.btnScale else 1f
+        val size = (dp(baseDp) * (o.sx.coerceIn(0.4f, 2.5f) * scl * (ov?.get(2) ?: 1f)).coerceIn(0.3f, 3.5f)).toInt()
+        var left = ((ov?.get(0) ?: o.x).coerceIn(0f, 100f) / 100f * w - size / 2f).toInt()
         if (keepFromEdge) {
             // the thumb on the stick stays well away from the screen edge (a thumb at the bezel is taken for a palm and the phone cancels the touch)
             val minC = minOf(w * 0.30f, dp(190).toFloat())
             val c = (left + size / 2f).coerceIn(minC, maxOf(minC, w - minC))
             left = (c - size / 2f).toInt()
         }
-        val top = (o.y.coerceIn(0f, 100f) / 100f * h - size / 2f).toInt()
+        val top = ((ov?.get(1) ?: o.y).coerceIn(0f, 100f) / 100f * h - size / 2f).toInt()
         val lp = v.layoutParams as FrameLayout.LayoutParams
         if (lp.width != size || lp.height != size || lp.leftMargin != left || lp.topMargin != top) {
             lp.width = size; lp.height = size; lp.leftMargin = left; lp.topMargin = top
@@ -3119,6 +3155,10 @@ end
         a("Sphere", "Basic", "ball round globe") { scene.add(Shape.SPHERE); editor.refresh() }
         a("Joystick (stick)", "Controls", "stick move control touch") { if (scene.addJoystick() == null) toast("Joystick already added") else editor.refresh() }
         a("Button", "Controls", "touch tap fire jump control") { scene.addButton(); editor.refresh() }
+        a("Settings button", "Controls", "settings options gear sound volume sensitivity graphics shadows") {
+            scene.addButton()?.let { it.name = "Settings"; it.x = 94f; it.y = 8f; it.sx = 0.6f }
+            editor.refresh()
+        }
         a("Light (point light)", "Lights", "lamp bulb glow") { if (scene.addLight(Shape.LIGHT) == null) toast("Max 4 point lights") else editor.refresh() }
         a("Sun", "Lights", "sunlight day shadow") { if (scene.addLight(Shape.SUN) == null) toast("Sun already added") else editor.refresh() }
         a("Block (physics block)", "Basic", "solid wall brick") { scene.addBlock(); editor.refresh() }

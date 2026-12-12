@@ -9157,6 +9157,7 @@ end
         scene.addButton()?.let { it.name = "Climb"; it.x = 90f; it.y = 14f; it.sx = 0.9f }
         scene.addButton()?.let { it.name = "Descend"; it.x = 75f; it.y = 16f; it.sx = 0.9f }
         scene.addButton()?.let { it.name = "Weapon"; it.x = 46f; it.y = 66f; it.sx = 0.9f }
+        scene.addButton()?.let { it.name = "Settings"; it.x = 95f; it.y = 8f; it.sx = 0.6f }      // opens the settings screen
         scene.addButton()?.let { it.name = "Aim"; it.x = 76f; it.y = 48f; it.sx = 0.9f }
         scene.addButton()?.let { it.name = "Grenade"; it.x = 92f; it.y = 70f; it.sx = 0.9f }
         scene.addButton()?.let { it.name = "Nade"; it.x = 77f; it.y = 84f; it.sx = 0.8f }
