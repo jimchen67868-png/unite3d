@@ -147,6 +147,7 @@ class SettingsView(ctx: Context) : View(ctx) {
 
     /** opens the panel (the activity calls this when the "Settings" button of the scene is tapped) */
     fun openPanel() {
+        bringToFront()
         if (!open && !GameSettings.layoutMode) setOpen(true)
     }
 
@@ -288,6 +289,7 @@ class SettingsView(ctx: Context) : View(ctx) {
     private val barNames = arrayOf("SIZE -", "SIZE +", "RESET", "DONE")
 
     private fun startLayout() {
+        bringToFront()      // buttons made later would sit above this view and take the touches
         open = false
         GameSettings.layoutMode = true
         GameSettings.paused = true
@@ -307,9 +309,11 @@ class SettingsView(ctx: Context) : View(ctx) {
         invalidate()
     }
 
+    // the bar sits in the middle of the screen, so it never covers a button in a corner
     private fun barRect(): RectF {
-        val w = minOf(width * 0.92f, dp(440f))
-        return RectF((width - w) / 2f, dp(8f), (width + w) / 2f, dp(52f))
+        val w = minOf(width * 0.62f, dp(380f))
+        val top = height / 2f - dp(26f)
+        return RectF((width - w) / 2f, top, (width + w) / 2f, top + dp(52f))
     }
     private fun barBtn(i: Int): RectF {
         val b = barRect()

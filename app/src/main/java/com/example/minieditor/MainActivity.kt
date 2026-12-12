@@ -1183,6 +1183,8 @@ end
             val v = JumpButtonView(this).apply { visibility = View.GONE }
             buttonViews.add(v)
             root.addView(v, FrameLayout.LayoutParams(dp(90), dp(90), Gravity.TOP or Gravity.START))
+            // the settings screen stays on top of every button (it moves them), also of the ones made later
+            if (::settingsView.isInitialized) settingsView.bringToFront()
         }
     }
 
@@ -2593,7 +2595,7 @@ end
             if (joystick.visibility != View.GONE) { joystick.reset(); joystick.visibility = View.GONE }
         } else {
             joystick.visibility = View.VISIBLE
-            joystick.interactive = playing
+            joystick.interactive = playing && !GameSettings.layoutMode
             joystick.alpha = if (playing) GameSettings.btnOpacity else 0.45f
             placeControl(joystick, j, (150 * JoystickView.ZONE).toInt())
         }
@@ -2605,7 +2607,7 @@ end
                 if (v.visibility != View.GONE) { v.reset(); v.visibility = View.GONE }
             } else {
                 v.visibility = if (!playing || bs[i].opacity > 0.05f || GameSettings.layoutMode) View.VISIBLE else View.GONE
-                v.interactive = playing
+                v.interactive = playing && !GameSettings.layoutMode
                 v.alpha = if (playing) GameSettings.btnOpacity else 0.45f
                 v.label = bs[i].name.uppercase().take(10)
                 placeControl(v, bs[i], 90)
