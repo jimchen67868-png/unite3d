@@ -6918,6 +6918,9 @@ function start()
   fromR = r
   warned = 0
   hurtT = 0
+  lastCx = -99999
+  lastCz = -99999
+  lastR = -1
   player = find("Player")
   chooseNext()
   posts = {}
@@ -6930,11 +6933,13 @@ function start()
       p.sz = 0.7
       p.collider = 0
       p.shadow = false
-      p.r = 0.2
-      p.g = 0.5
+      p.sx = 0.15            -- a thin sheet
+      p.pattern = 22         -- the storm wall look of the renderer: see-through blue, bright at the bottom, rising energy bands
+      p.r = 0.25
+      p.g = 0.55
       p.b = 1
-      p.emit = 0.9
-      p.opacity = 0.3
+      p.emit = 0
+      p.opacity = 0.55
       posts[#posts + 1] = p
     end
   end
@@ -7007,19 +7012,24 @@ function update(dt)
   self.timeLeft = math.max(pt, 0)
   self.dps = DPS[math.min(stage, #DPS)]
 
-  -- the blue wall: every panel sits on the circle, turned along it, as wide as the gap to the next one; the see-through blue ripples like a wave
-  local tt = time or 0
-  local n = #posts
-  local cw = 2 * r * math.sin(3.14159 / math.max(n, 3)) * 1.08
-  for i = 1, n do
-    local a = (i - 1) / n * 6.2832
-    local p = posts[i]
-    p.x = cx + math.cos(a) * r
-    p.z = cz + math.sin(a) * r
-    p.ry = -math.deg(a)
-    p.sz = cw
-    p.opacity = 0.2 + 0.12 * (0.5 + 0.5 * math.sin(tt * 1.6 - i * 0.4))
+  -- the blue wall: every panel sits on the circle, turned along it, as wide as the gap to the next one.
+  -- (the see-through blue and the moving bands are made by the renderer; the panels only move when the circle moves)
+  if math.abs(cx - lastCx) > 0.02 or math.abs(cz - lastCz) > 0.02 or math.abs(r - lastR) > 0.02 then
+    lastCx = cx
+    lastCz = cz
+    lastR = r
+    local n = #posts
+    local cw = 2 * r * math.sin(3.14159 / math.max(n, 3)) * 1.01
+    for i = 1, n do
+      local a = (i - 1) / n * 6.2832
+      local p = posts[i]
+      p.x = cx + math.cos(a) * r
+      p.z = cz + math.sin(a) * r
+      p.ry = -math.deg(a)
+      p.sz = cw
+    end
   end
+
   if not player.dead then
     local dx, dz = player.x - cx, player.z - cz
     if dx * dx + dz * dz > r * r then

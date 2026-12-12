@@ -178,6 +178,7 @@ class SceneRenderer(private val scene: Scene) : GLSurfaceView.Renderer {
         varying vec3 vLN;
         varying float vIsWater;
         varying float vWaveH;
+        varying float vTimeS;
         varying float vIsGrass;
         varying float vTip;
         varying float vIsPart;
@@ -261,6 +262,7 @@ class SceneRenderer(private val scene: Scene) : GLSurfaceView.Renderer {
             }
             vLN = aNorm;
             vW = (uModel * vec4(pos, 1.0)).xyz;
+            vTimeS = uTime;
             vL = aPos;
             vCol = aCol;
             gl_Position = uMVP * vec4(pos, 1.0);
@@ -298,6 +300,7 @@ class SceneRenderer(private val scene: Scene) : GLSurfaceView.Renderer {
         varying vec3 vLN;
         varying float vIsWater;
         varying float vWaveH;
+        varying float vTimeS;
         uniform float uFoam;
         uniform float uMirror;
         uniform sampler2D uMirrorTex;
@@ -619,6 +622,16 @@ class SceneRenderer(private val scene: Scene) : GLSurfaceView.Renderer {
                     // dust and smoke: soft light from above, a little lighter in the middle
                     c = uColor.rgb * (0.6 + 0.5 * max(light.r, 0.3)) * (0.85 + 0.3 * pn) * (0.9 + 0.2 * nv);
                 }
+            }
+            if (uPattern > 21.5) {
+                // the storm wall (like PUBG): see-through blue, brighter at the bottom and fading up, slow energy bands that rise along the wall,
+                // and a little more solid at a slant (glass-like edge). Made with the world position, so the panels join without a seam.
+                float hh = clamp(vL.y + 0.5, 0.0, 1.0);
+                float bands = 0.5 + 0.5 * sin(vW.y * 0.12 - vTimeS * 0.9 + (vW.x + vW.z) * 0.04);
+                float fine = vnoise(vec3(vW.x * 0.08 + vTimeS * 0.05, vW.y * 0.05 - vTimeS * 0.25, vW.z * 0.08));
+                float edge = pow(1.0 - nv, 2.0);
+                alpha = uColor.a * (0.25 + 0.75 * pow(1.0 - hh, 1.5)) * (0.65 + 0.5 * bands + 0.4 * fine) + edge * 0.12;
+                c = uColor.rgb * (0.85 + 0.5 * bands) + vec3(0.2, 0.45, 1.0) * smoothstep(0.18, 0.0, hh) * 0.8;
             }
             if (uFogEnd > 0.0) {
                 float fd = length(vW - uEye);
