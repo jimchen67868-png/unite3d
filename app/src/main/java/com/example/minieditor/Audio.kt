@@ -65,7 +65,7 @@ class Audio(private val soundsDir: () -> File) {
     /** One short effect. [volume] 0..1, [rate] 0.5..2 (pitch and speed). */
     fun playSound(name: String, volume: Float, rate: Float): Boolean {
         val f = find(name) ?: return missing(name)
-        val v = volume.coerceIn(0f, 1f)
+        val v = (volume * GameSettings.master * GameSettings.effects).coerceIn(0f, 1f)      // the volume of the settings screen
         val id = poolIds[f.name]
         val p = pool
         if (p != null && id != null && ready.contains(id)) {
@@ -96,7 +96,7 @@ class Audio(private val soundsDir: () -> File) {
         musicVol = volume.coerceIn(0f, 1f)
         val cur = music
         if (cur != null && musicName == f.name) {
-            try { cur.isLooping = loop; cur.setVolume(musicVol, musicVol) } catch (e: Throwable) { }
+            try { cur.isLooping = loop; cur.setVolume(mv(), mv()) } catch (e: Throwable) { }
             return true
         }
         stopMusic()
@@ -105,7 +105,7 @@ class Audio(private val soundsDir: () -> File) {
             mp.setAudioAttributes(attrs)
             mp.setDataSource(f.path)
             mp.isLooping = loop
-            mp.setVolume(musicVol, musicVol)
+            mp.setVolume(mv(), mv())
             mp.setOnPreparedListener { musicOn = true; if (!paused) it.start() }
             mp.setOnErrorListener { m, _, _ -> if (music === m) { music = null; musicOn = false }; try { m.release() } catch (e: Throwable) { }; true }
             music = mp
@@ -129,7 +129,15 @@ class Audio(private val soundsDir: () -> File) {
 
     fun setMusicVolume(v: Float) {
         musicVol = v.coerceIn(0f, 1f)
-        try { music?.setVolume(musicVol, musicVol) } catch (e: Throwable) { }
+        try { music?.setVolume(mv(), mv()) } catch (e: Throwable) { }
+    }
+
+    /** the music volume with the settings screen (master and music) */
+    private fun mv() = musicVol * GameSettings.master * GameSettings.music
+
+    /** called when a slider of the settings screen moves: the music that plays now follows it */
+    fun applyVolumes() {
+        try { music?.setVolume(mv(), mv()) } catch (e: Throwable) { }
     }
 
     fun pause() {

@@ -1296,6 +1296,7 @@ class SceneRenderer(private val scene: Scene) : GLSurfaceView.Renderer {
      * blended together), colour and ground height. Defaults without a Settings object: strength 0.5, softness 0.4, black.
      */
     private fun drawShadows(vpc: FloatArray) {
+        if (!GameSettings.shadows) return      // switched off in the settings screen
         val st = scene.objects.firstOrNull { it.shape == Shape.SETTINGS }
         val strength = if (st != null) st.ry.coerceIn(0f, 1f) else 0.5f
         if (strength <= 0.01f) return
@@ -1398,7 +1399,7 @@ class SceneRenderer(private val scene: Scene) : GLSurfaceView.Renderer {
         val terrain = scene.objects.firstOrNull { it.shape == Shape.TERRAIN && it.heights != null }
         val st = scene.objects.firstOrNull { it.shape == Shape.SETTINGS }
         val strength = if (st != null) st.ry.coerceIn(0f, 1f) else 0.5f
-        if (terrain == null || strength <= 0.01f) { bake = null; GLES20.glUniform1f(uShadowOn, 0f); return }
+        if (terrain == null || strength <= 0.01f || !GameSettings.shadows) { bake = null; GLES20.glUniform1f(uShadowOn, 0f); return }
         val soft = (st?.soft ?: 0.4f).coerceIn(0f, 1f)
         val sun = scene.objects.firstOrNull { it.shape == Shape.SUN }
         var lx = 0.4f
@@ -2186,7 +2187,7 @@ class SceneRenderer(private val scene: Scene) : GLSurfaceView.Renderer {
             val l = Math.sqrt((a * a + b * b + c * c).toDouble()).toFloat().coerceAtLeast(1e-6f)
             fr[p * 4] = a / l; fr[p * 4 + 1] = b / l; fr[p * 4 + 2] = c / l; fr[p * 4 + 3] = d / l
         }
-        val viewD = (settings?.viewDist ?: 380f).coerceIn(50f, 3000f)   // the draw distance from Settings
+        val viewD = ((settings?.viewDist ?: 380f) * GameSettings.viewScale).coerceIn(50f, 3000f)   // the draw distance from Settings, times the player's own choice
         for (o in scene.objects) {
             if (o.shape.isLight || o.shape == Shape.CAMERA || o.shape == Shape.BONE) continue
             if (mirror && o.shape == Shape.MIRROR) continue
