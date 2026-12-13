@@ -7708,7 +7708,7 @@ end
         val provider = Builder.modelProvider ?: return null
         val reader = assetReader ?: return null
         return try {
-            provider("building_v1.obj") { reader("building/building.obj") ?: "" }
+            provider("building_v2.obj") { reader("building/building.obj") ?: "" }      // v2: the inside is painted (wooden floors, walls, ceilings)
         } catch (e: Throwable) {
             null
         }
