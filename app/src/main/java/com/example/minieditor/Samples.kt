@@ -259,6 +259,8 @@ function start()
   smokeList = {}
   fireList = {}
   self.burnT = 0
+  camWant = camera.dist or 3.6      -- the camera distance of the scene is the normal one; it comes closer when a wall is behind you
+  camNow = camWant
   flashes = 2
   painkillers = 1
   boost = 0
@@ -1917,7 +1919,7 @@ end
 CELL = 6
 
 function addWall(w, door)
-  local e = { x = w.x, y = w.y, z = w.z, hx = w.sx / 2, hy = w.sy / 2, hz = w.sz / 2, door = door, r = w.r or 0.7, g = w.g or 0.7, b = w.b or 0.7 }
+  local e = { x = w.x, y = w.y, z = w.z, hx = w.sx / 2, hy = w.sy / 2, hz = w.sz / 2, door = door, r = w.r or 0.7, g = w.g or 0.7, b = w.b or 0.7, stamp = 0 }
   local x0 = math.floor((e.x - e.hx) / CELL)
   local x1 = math.floor((e.x + e.hx) / CELL)
   local z0 = math.floor((e.z - e.hz) / CELL)
@@ -2086,15 +2088,131 @@ function moveBullet(b, dt)
   return false
 end
 
--- true when no wall is between the two points
+-- ===== exact tests of a line against the wall boxes (a thin wall can never be jumped over) =====
+stampN = 0
+
+-- where (0 to 1) the line from (x0, y0, z0) along (dx, dy, dz) enters the box of one wall, or nil
+function slabT(w, x0, y0, z0, dx, dy, dz)
+  if w.door ~= nil and w.door.isOpen then return nil end
+  local t0, t1 = 0, 1
+  local lo, hi = w.x - w.hx, w.x + w.hx
+  if dx == 0 then
+    if x0 < lo or x0 > hi then return nil end
+  else
+    local a, b = (lo - x0) / dx, (hi - x0) / dx
+    if a > b then a, b = b, a end
+    if a > t0 then t0 = a end
+    if b < t1 then t1 = b end
+    if t0 > t1 then return nil end
+  end
+  lo, hi = w.y - w.hy, w.y + w.hy
+  if dy == 0 then
+    if y0 < lo or y0 > hi then return nil end
+  else
+    local a, b = (lo - y0) / dy, (hi - y0) / dy
+    if a > b then a, b = b, a end
+    if a > t0 then t0 = a end
+    if b < t1 then t1 = b end
+    if t0 > t1 then return nil end
+  end
+  lo, hi = w.z - w.hz, w.z + w.hz
+  if dz == 0 then
+    if z0 < lo or z0 > hi then return nil end
+  else
+    local a, b = (lo - z0) / dz, (hi - z0) / dz
+    if a > b then a, b = b, a end
+    if a > t0 then t0 = a end
+    if b < t1 then t1 = b end
+    if t0 > t1 then return nil end
+  end
+  return t0
+end
+
+-- the first wall the line from (x0, y0, z0) to (x1, y1, z1) cuts: its t (0 to 1), or nil when the way is free.
+-- It walks the grid cells along the line and tests every wall of those cells once.
+function segWallT(x0, y0, z0, x1, y1, z1)
+  local dx, dy, dz = x1 - x0, y1 - y0, z1 - z0
+  stampN = stampN + 1
+  local cx, cz = math.floor(x0 / CELL), math.floor(z0 / CELL)
+  local ex, ez = math.floor(x1 / CELL), math.floor(z1 / CELL)
+  local stepX, stepZ = 1, 1
+  local tMaxX, tMaxZ, tDX, tDZ = 1e9, 1e9, 1e9, 1e9
+  if dx > 0 then
+    tDX = CELL / dx
+    tMaxX = ((cx + 1) * CELL - x0) / dx
+  elseif dx < 0 then
+    stepX = -1
+    tDX = -CELL / dx
+    tMaxX = (cx * CELL - x0) / dx
+  end
+  if dz > 0 then
+    tDZ = CELL / dz
+    tMaxZ = ((cz + 1) * CELL - z0) / dz
+  elseif dz < 0 then
+    stepZ = -1
+    tDZ = -CELL / dz
+    tMaxZ = (cz * CELL - z0) / dz
+  end
+  local best = nil
+  for guard = 1, 400 do
+    local c = grid[cx * 100003 + cz]
+    if c ~= nil then
+      for i = 1, #c do
+        local w = c[i]
+        if w.stamp ~= stampN then
+          w.stamp = stampN
+          local t = slabT(w, x0, y0, z0, dx, dy, dz)
+          if t ~= nil and (best == nil or t < best) then best = t end
+        end
+      end
+    end
+    local tExit = tMaxX
+    if tMaxZ < tExit then tExit = tMaxZ end
+    if best ~= nil and best <= tExit then break end
+    if cx == ex and cz == ez then break end
+    if tMaxX < tMaxZ then
+      cx = cx + stepX
+      tMaxX = tMaxX + tDX
+    else
+      cz = cz + stepZ
+      tMaxZ = tMaxZ + tDZ
+    end
+  end
+  return best
+end
+
+-- true when no wall is between the two points (the first and last bit of the line are left out: the ends may touch a wall)
 function lineClear(x0, y0, z0, x1, y1, z1)
   local dx, dy, dz = x1 - x0, y1 - y0, z1 - z0
-  local n = math.ceil(math.sqrt(dx * dx + dy * dy + dz * dz) / 0.2)
-  for s = 1, n - 1 do
-    local t = s / n
-    if pointInWall(x0 + dx * t, y0 + dy * t, z0 + dz * t) then return false end
+  return segWallT(x0 + dx * 0.03, y0 + dy * 0.03, z0 + dz * 0.03, x1 - dx * 0.03, y1 - dy * 0.03, z1 - dz * 0.03) == nil
+end
+
+-- the third person camera like PUBG: when a wall (or a floor, a ceiling) is behind you, the camera comes closer to you instead of going
+-- through the wall, so inside a house the camera stays inside. It goes back slowly when the way is free.
+camWant = 3.6
+camNow = 3.6
+function updateCameraArm(dt)
+  if camera.firstPerson or self.car ~= nil or camera.fx == nil then
+    camNow = camWant
+    return
   end
-  return true
+  local fx, fy, fz = camera.fx, camera.fy, camera.fz
+  local fl = math.sqrt(fx * fx + fy * fy + fz * fz) + 0.0001
+  local hl = math.sqrt(fx * fx + fz * fz)
+  if hl < 0.001 then return end
+  local hx, hz = fx / hl, fz / hl
+  -- the pivot of the camera: above and to the right of the player (like the renderer does it)
+  local px = self.x - hz * 0.65
+  local pz = self.z + hx * 0.65
+  local py = self.y + 0.3 * self.sy + 0.15 + (camera.lift or 0)
+  local ex = px - fx / fl * camWant
+  local ey = py - fy / fl * camWant
+  local ez = pz - fz / fl * camWant
+  local t = segWallT(px, py, pz, ex, ey, ez)
+  local free = camWant
+  if t ~= nil then free = math.max(0.5, camWant * t - 0.4) end
+  if free < camNow then camNow = free else camNow = math.min(free, camNow + 10 * dt) end
+  if math.abs(camNow - (camera.dist or 0)) > 0.02 then camera.dist = camNow end
 end
 
 -- damage by body part: h = height of the hit above the middle of the body, lat = how far from the body's centre line
@@ -4262,6 +4380,7 @@ function update(dt)
   updateShells(dt)
   updateWrecks(dt)
   processBotQueues()
+  updateCameraArm(dt)
   updateSmoke(dt)
   updateFires(dt)
   updateFlash(dt)
