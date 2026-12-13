@@ -12,6 +12,9 @@ class JumpButtonView(ctx: Context) : View(ctx) {
     var interactive = false
     var label = "JUMP"
         set(v) { if (field != v) { field = v; invalidate() } }
+    /** Lit up: the thumb of the joystick is over this button (the RUN button: let go now and auto-run starts), like in PUBG. */
+    var highlight = false
+        set(v) { if (field != v) { field = v; invalidate() } }
     var pressedNow = false
         private set
     private var latched = false
@@ -41,9 +44,21 @@ class JumpButtonView(ctx: Context) : View(ctx) {
         val cx = width / 2f
         val cy = height / 2f
         val r = minOf(width, height) / 2f - 4f
-        fill.color = if (pressedNow) Color.argb(190, 255, 255, 255) else Color.argb(80, 255, 255, 255)
-        c.drawCircle(cx, cy, r, fill)
-        c.drawCircle(cx, cy, r, ring)
+        if (highlight) {
+            // lit: a bright orange disc with a thick white ring, a little bigger
+            fill.color = Color.argb(235, 255, 170, 40)
+            c.drawCircle(cx, cy, r * 1.08f, fill)
+            val old = ring.strokeWidth
+            ring.strokeWidth = 8f
+            ring.color = Color.WHITE
+            c.drawCircle(cx, cy, r * 1.08f, ring)
+            ring.strokeWidth = old
+            ring.color = Color.argb(160, 255, 255, 255)
+        } else {
+            fill.color = if (pressedNow) Color.argb(190, 255, 255, 255) else Color.argb(80, 255, 255, 255)
+            c.drawCircle(cx, cy, r, fill)
+            c.drawCircle(cx, cy, r, ring)
+        }
         text.textSize = r * (if (label.length > 6) 0.3f else 0.42f)
         c.drawText(label, cx, cy - (text.ascent() + text.descent()) / 2f, text)
     }

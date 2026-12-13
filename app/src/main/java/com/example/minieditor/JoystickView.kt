@@ -33,6 +33,9 @@ class JoystickView(ctx: Context) : View(ctx) {
     private var runZone = false
     private var vfast = false
 
+    /** True while the finger of the stick is over the RUN button (the button lights up; let go there and auto-run starts). */
+    val overRun: Boolean get() = vactive && runZone
+
     /** True while the finger is held out past the ring: a fast run (it stops when you let go; further up is auto-run). */
     val fast: Boolean get() { expireLimbo(); return vactive && vfast }
 
@@ -108,9 +111,6 @@ class JoystickView(ctx: Context) : View(ctx) {
         }
         var dx = px - ax
         var dy = py - ay
-        // the run lock, like PUBG: the finger pulled far up above the ring (about two rings) starts auto-run, and so does a finger
-        // dragged into the RUN button
-        val inLock = dy < -radius() * 2.0f && abs(dx) < radius() * 1.8f
         val len = sqrt(dx * dx + dy * dy)
         maxMove = maxOf(maxMove, sqrt((px - dnx) * (px - dnx) + (py - dny) * (py - dny)))
         if (len > maxR) { dx = dx / len * maxR; dy = dy / len * maxR }
@@ -122,15 +122,23 @@ class JoystickView(ctx: Context) : View(ctx) {
         lastWx = px + loc[0]
         lastWy = py + loc[1]
         val rr = runRect
-        val inButton = rr != null && rr.contains(lastWx, lastWy)
-        // the finger is in the lock zone or over the RUN button: a short tick when it catches; auto-run starts when the finger is lifted there
-        if ((inLock || inButton) && !runZone) performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
-        runZone = inLock || inButton
+        // auto-run starts only when the finger is dragged EXACTLY onto the RUN button (the button is round: the finger must be inside the circle,
+        // wherever you put the button). Pulling the finger far up does nothing.
+        var inButton = false
+        if (rr != null) {
+            val bx = (rr.left + rr.right) / 2f
+            val by = (rr.top + rr.bottom) / 2f
+            val br = minOf(rr.width(), rr.height()) / 2f
+            inButton = (lastWx - bx) * (lastWx - bx) + (lastWy - by) * (lastWy - by) <= br * br
+        }
+        // a short tick when the finger catches the button; auto-run starts when the finger is lifted there
+        if (inButton && !runZone) performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+        runZone = inButton
         invalidate()
     }
 
     private fun endTouch(time: Long, tapAllowed: Boolean) {
-        if (runZone) runLatch = true     // lifted in the run zone (over RUN, or far up): auto-run
+        if (runZone) runLatch = true     // lifted over the RUN button: auto-run
         if (tapAllowed && time - downTime < 250 && maxMove < radius() * 0.2f) tapLatched = true
         pid = -1
         reset()

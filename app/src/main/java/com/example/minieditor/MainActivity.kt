@@ -1216,6 +1216,7 @@ end
             pressed[b.name] = press
             if (b.name.startsWith("jump", true)) { j = down; jp = press }
             if (b.name == "Run") {
+                v.highlight = joystick.overRun      // the button lights up while the thumb is over it
                 // tell the stick where RUN is, so a thumb dragged into it starts auto-run
                 if (v.visibility == View.VISIBLE && v.width > 0) {
                     val l = IntArray(2)
