@@ -1145,7 +1145,7 @@ end
                     it.hitOut = 0
                 }
                 it.distOut?.let { dv ->
-                    editor.renderer.tpDist = dv.coerceIn(1.8f, 12f)
+                    editor.renderer.tpDist = dv.coerceIn(0.3f, 12f)      // the script moves the camera closer when a wall is behind you
                     it.distOut = null
                 }
                 it.yawOut?.let { yv ->

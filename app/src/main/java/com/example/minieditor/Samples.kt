@@ -2278,7 +2278,7 @@ function updateCameraArm(dt)
   local ez = pz - fz / fl * camWant
   local t = segWallT(px, py, pz, ex, ey, ez)
   local free = camWant
-  if t ~= nil then free = math.max(0.5, camWant * t - 0.4) end
+  if t ~= nil then free = math.max(0.35, camWant * t - 0.3) end      -- never more than 0.3 m before the wall, and down to 0.35 m from you
   if free < camNow then camNow = free else camNow = math.min(free, camNow + 10 * dt) end
   if math.abs(camNow - (camera.dist or 0)) > 0.02 then camera.dist = camNow end
 end
