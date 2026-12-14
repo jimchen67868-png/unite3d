@@ -173,7 +173,7 @@ class ScriptEngine(private val scene: Scene, private val log: (String) -> Unit) 
 
     private val playSoundFn = object : VarArgFunction() {
         override fun invoke(args: Varargs): Varargs {
-            audio?.playSound(args.arg(1).tojstring(), args.optdouble(2, 1.0).toFloat(), args.optdouble(3, 1.0).toFloat())
+            audio?.playSound(args.arg(1).tojstring(), args.optdouble(2, 1.0).toFloat(), args.optdouble(3, 1.0).toFloat(), args.optdouble(4, 0.0).toFloat())
             return LuaValue.NONE
         }
     }

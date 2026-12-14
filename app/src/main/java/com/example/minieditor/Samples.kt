@@ -259,6 +259,8 @@ function start()
   smokeList = {}
   fireList = {}
   self.burnT = 0
+  loadRoads()
+  stepAcc = 0
   camWant = camera.dist or 3.6      -- the camera distance of the scene is the normal one; it comes closer when a wall is behind you
   camNow = camWant
   flashes = 2
@@ -1042,6 +1044,70 @@ function useMedkit()
     playSound("pickup", 0.8)
     log("Medkit used +40 HP  (" .. math.floor(self.hp) .. ").  Medkits left: " .. medkits)
   end
+end
+
+-- ===== footsteps like PUBG: one step each stride, the sound depends on the ground; running is loud, crouching is quiet, lying is nearly silent =====
+roads = {}
+function loadRoads()
+  roads = {}
+  local i = 1
+  while true do
+    local r = find("Road " .. i)
+    if r == nil then break end
+    roads[#roads + 1] = { x = r.x, z = r.z, hl = r.sz / 2, hw = r.sx / 2, s = math.sin(math.rad(r.ry)), c = math.cos(math.rad(r.ry)) }
+    i = i + 1
+  end
+end
+
+function onRoad(x, z)
+  for i = 1, #roads do
+    local r = roads[i]
+    local dx, dz = x - r.x, z - r.z
+    if math.abs(dx) < r.hl + r.hw and math.abs(dz) < r.hl + r.hw then
+      local along = dx * r.s + dz * r.c
+      local across = dx * r.c - dz * r.s
+      if math.abs(along) < r.hl and math.abs(across) < r.hw then return true end
+    end
+  end
+  return false
+end
+
+-- fy = the height of the feet
+function surfaceUnder(x, fy, z, roofFn)
+  if roofFn ~= nil then
+    local top = roofFn(x, fy + 0.4, z)
+    if top ~= nil and fy - top < 0.5 then return "wood" end
+  end
+  if onRoad(x, z) then return "road" end
+  return "grass"
+end
+
+stepAcc = 0
+stepFoot = 1
+function updateFootsteps(dt, hspeed)
+  if stance == 2 and hspeed > 0.3 then hspeed = hspeed * 0.5 end
+  stepAcc = stepAcc + hspeed * dt
+  local stride = 1.5
+  local vol = 0.55
+  if stance == 1 then
+    stride = 0.9
+    vol = 0.2
+  elseif stance == 2 then
+    stride = 0.7
+    vol = 0.08
+  elseif not sprintOn and hspeed < 4.6 then
+    stride = 1.1
+    vol = 0.35
+  end
+  if stepAcc < stride then return end
+  stepAcc = stepAcc - stride
+  stepFoot = 3 - stepFoot
+  if self.inWater then
+    playSound("splash", vol * 0.5, 1.5)
+    return
+  end
+  local kind = surfaceUnder(self.x, self.y - 0.9, self.z, roofTop)
+  playSound("step_" .. kind .. "_" .. stepFoot, vol, 0.95 + math.random() * 0.1)
 end
 
 -- the storm for the info line: phase, what it does, how long, and how far the safe zone is
@@ -2192,6 +2258,8 @@ end
 camWant = 3.6
 camNow = 3.6
 function updateCameraArm(dt)
+  self.lookX = camera.fx or 0      -- the enemies read where you look, to play their sounds in the left or the right ear
+  self.lookZ = camera.fz or -1
   if camera.firstPerson or self.car ~= nil or camera.fx == nil then
     camNow = camWant
     return
@@ -4532,6 +4600,10 @@ function update(dt)
       end
     end
   end
+  -- footsteps on the ground (not while swimming, not in the air)
+  if moving and not swimming and self.grounded then
+    updateFootsteps(dt, len * sp)
+  end
 
   -- stairs: walk up and down a watchtower stair (the steps are only looks, the floor comes from here)
   local onStairs = false
@@ -4765,10 +4837,89 @@ fx = {}
 GB = nil
 
 -- a quiet sound (reload, gun change): loud near the player, less and less with the distance, nothing beyond "range" metres
+-- 3D sound: which ear? -1 = left ... 1 = right, from where you look and where the sound is
+function panTo(x, z)
+  local lx, lz = player.lookX, player.lookZ
+  if lx == nil then return 0 end
+  local ll = math.sqrt(lx * lx + lz * lz)
+  if ll < 0.001 then return 0 end
+  lx = lx / ll
+  lz = lz / ll
+  local dx, dz = x - player.x, z - player.z
+  local d = math.sqrt(dx * dx + dz * dz)
+  if d < 1.5 then return 0 end
+  return math.max(-1, math.min(1, (dx * -lz + dz * lx) / d))
+end
+
+-- ===== the ground under the feet, for the footsteps: "road", "wood" (a floor or roof of a house) or "grass" =====
+roads = {}
+function loadRoads()
+  roads = {}
+  local i = 1
+  while true do
+    local r = find("Road " .. i)
+    if r == nil then break end
+    roads[#roads + 1] = { x = r.x, z = r.z, hl = r.sz / 2, hw = r.sx / 2, s = math.sin(math.rad(r.ry)), c = math.cos(math.rad(r.ry)) }
+    i = i + 1
+  end
+end
+
+function onRoad(x, z)
+  for i = 1, #roads do
+    local r = roads[i]
+    local dx, dz = x - r.x, z - r.z
+    if math.abs(dx) < r.hl + r.hw and math.abs(dz) < r.hl + r.hw then
+      local along = dx * r.s + dz * r.c
+      local across = dx * r.c - dz * r.s
+      if math.abs(along) < r.hl and math.abs(across) < r.hw then return true end
+    end
+  end
+  return false
+end
+
+-- fy = the height of the feet
+function surfaceUnder(x, fy, z, roofFn)
+  if roofFn ~= nil then
+    local top = roofFn(x, fy + 0.4, z)
+    if top ~= nil and fy - top < 0.5 then return "wood" end
+  end
+  if onRoad(x, z) then return "road" end
+  return "grass"
+end
+
+stepAcc = 0
+stepFoot = 1
+swimSndT = 0
+
+-- the footstep of this soldier, like in PUBG: it depends on the ground, gets quieter with the distance, comes from the right side,
+-- and from another floor it sounds dull (only the low part)
+function botStep(sp)
+  stepAcc = stepAcc + sp
+  if stepAcc < 1.5 then return end
+  stepAcc = stepAcc - 1.5
+  local dx, dy, dz = self.x - player.x, self.y - player.y, self.z - player.z
+  local d = math.sqrt(dx * dx + dz * dz)
+  if d > 50 then return end
+  local fall = 1 - d / 50
+  local vol = 0.95 * fall * fall
+  if self.inWater then
+    if vol > 0.03 then playSound("splash", vol * 0.4, 1.5, panTo(self.x, self.z)) end
+    return
+  end
+  local muffled = math.abs(dy) > 2.6
+  if muffled then vol = vol * 0.8 end
+  if vol < 0.03 then return end
+  stepFoot = 3 - stepFoot
+  local kind = surfaceUnder(self.x, self.y - 0.9, self.z, player.roofAt)
+  local tag = "_"
+  if muffled then tag = "_m" end
+  playSound("step_" .. kind .. tag .. stepFoot, vol, 0.95 + math.random() * 0.1, panTo(self.x, self.z))
+end
+
 function distSound(name, base, pitch, range)
   local px, pz = player.x - self.x, player.z - self.z
   local v = base * (1 - math.sqrt(px * px + pz * pz) / range)
-  if v > 0.03 then playSound(name, v, pitch) end
+  if v > 0.03 then playSound(name, v, pitch, panTo(self.x, self.z)) end
 end
 
 function magSize(g)
@@ -4990,6 +5141,7 @@ function start()
   self.redBody = 0
   if loot.vest > 0 then self.redBody = BOTRED[loot.vest] end
   self.blindT = 0
+  loadRoads()
   crate = nil
   looted = false
   lootT = 0
@@ -5378,7 +5530,7 @@ function botFire(g, w, dx, dz, d)
   local ox, oy, oz = self.x + fx0 * 1.2, self.y + 0.4 + fy0 * 1.2, self.z + fz0 * 1.2
   local vol = math.max(0.1, w.vol - d / 90)
   if suppOn and g == guns[1] then vol = vol * 0.35 end
-  playSound("shot", vol, w.pitch * (0.97 + math.random() * 0.06))
+  playSound("shot", vol, w.pitch * (0.97 + math.random() * 0.06), panTo(self.x, self.z))
   muzzleFlash(ox, oy, oz)
   if w.rocket then
     launchRocket(fx0, fy0, fz0, ox, oy, oz)
@@ -5450,7 +5602,7 @@ function launchRocket(dx, dy, dz, ox, oy, oz)
   s.o0x = s.x
   s.o0z = s.z
   bullets[#bullets + 1] = s
-  playSound("boom", 0.8, 1.7)
+  playSound("boom", 0.8, 1.7, panTo(self.x, self.z))
   for i = 1, 6 do
     local bx = ox - dx * (0.6 + i * 0.35) + (math.random() - 0.5) * 0.5
     local by = oy - dy * (0.6 + i * 0.35) + (math.random() - 0.5) * 0.4
@@ -5942,6 +6094,18 @@ function update(dt)
   end
   local moving = (mx ~= 0 or mz ~= 0)
   lastMoving = moving
+  -- footsteps and swim strokes (you hear them, also from the other side of a wall or another floor)
+  if moving and swimming then
+    swimSndT = swimSndT - dt
+    if swimSndT <= 0 then
+      swimSndT = 0.75
+      local sdx, sdz = self.x - player.x, self.z - player.z
+      local sd = math.sqrt(sdx * sdx + sdz * sdz)
+      if sd < 40 then playSound("swim", 0.6 * (1 - sd / 40), 0.9 + math.random() * 0.2, panTo(self.x, self.z)) end
+    end
+  elseif moving and self.grounded then
+    botStep(sp * dt)
+  end
   local leanTo = 0
   if swimming then
     -- front crawl, lying flat on the water
@@ -9121,6 +9285,7 @@ end
         // ---- roads between the houses ----
         class RoadSeg(val x0: Float, val z0: Float, val x1: Float, val z1: Float)
         val roadSegs = ArrayList<RoadSeg>()
+        var roadCount = 0
         val roadPieces = ArrayList<FloatArray>()      // x, z and heading (degrees) of every road piece: cars are parked on them
         fun nearRoad(x: Float, z: Float, margin: Float): Boolean {
             for (sg in roadSegs) {
@@ -9181,7 +9346,7 @@ end
                     if (minOf(ga, gb, gm) < seaY + 0.5f) continue                      // no road through the lakes
                     if (houses.any { Math.abs(it[0] - mx) < it[5] / 2f + 5f && Math.abs(it[1] - mz) < it[6] / 2f + 5f }) continue   // none through a house
                     val y = maxOf((ga + gb) / 2f, gm) + 0.14f
-                    val rd = mk(scene, Shape.CUBE, "Road", mx, y, mz, roadW, 0.25f, seg + 0.8f, asphalt)
+                    val rd = mk(scene, Shape.CUBE, "Road " + (++roadCount), mx, y, mz, roadW, 0.25f, seg + 0.8f, asphalt)
                     rd.ry = yaw
                     rd.rx = -Math.toDegrees(Math.atan2((gb - ga).toDouble(), seg.toDouble())).toFloat()
                     rd.shadow = false

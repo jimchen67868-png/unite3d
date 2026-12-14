@@ -63,13 +63,16 @@ class Audio(private val soundsDir: () -> File) {
     }
 
     /** One short effect. [volume] 0..1, [rate] 0.5..2 (pitch and speed). */
-    fun playSound(name: String, volume: Float, rate: Float): Boolean {
+    /** [pan]: -1 = only the left ear, 0 = both, 1 = only the right ear (so you can hear where a sound comes from) */
+    fun playSound(name: String, volume: Float, rate: Float, pan: Float = 0f): Boolean {
         val f = find(name) ?: return missing(name)
         val v = (volume * GameSettings.master * GameSettings.effects).coerceIn(0f, 1f)      // the volume of the settings screen
+        val vl = v * (1f - maxOf(0f, pan).coerceIn(0f, 1f))
+        val vr = v * (1f + minOf(0f, pan).coerceIn(-1f, 0f))
         val id = poolIds[f.name]
         val p = pool
         if (p != null && id != null && ready.contains(id)) {
-            p.play(id, v, v, 1, 0, rate.coerceIn(0.5f, 2f))
+            p.play(id, vl, vr, 1, 0, rate.coerceIn(0.5f, 2f))
             return true
         }
         // not loaded in the pool (long file, or still loading): play it as a one-shot player
@@ -78,7 +81,7 @@ class Audio(private val soundsDir: () -> File) {
             val mp = MediaPlayer()
             mp.setAudioAttributes(attrs)
             mp.setDataSource(f.path)
-            mp.setVolume(v, v)
+            mp.setVolume(vl, vr)
             mp.setOnPreparedListener { if (!paused) it.start() }
             mp.setOnCompletionListener { m -> shots.remove(m); try { m.release() } catch (e: Throwable) { } }
             mp.setOnErrorListener { m, _, _ -> shots.remove(m); try { m.release() } catch (e: Throwable) { }; true }
