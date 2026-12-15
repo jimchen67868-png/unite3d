@@ -2257,6 +2257,7 @@ end
 -- through the wall, so inside a house the camera stays inside. It goes back slowly when the way is free.
 camWant = 3.6
 camNow = 3.6
+camHold = 0
 function updateCameraArm(dt)
   self.lookX = camera.fx or 0      -- the enemies read where you look, to play their sounds in the left or the right ear
   self.lookZ = camera.fz or -1
@@ -2273,13 +2274,32 @@ function updateCameraArm(dt)
   local px = self.x - hz * 0.65
   local pz = self.z + hx * 0.65
   local py = self.y + 0.3 * self.sy + 0.15 + (camera.lift or 0)
-  local ex = px - fx / fl * camWant
-  local ey = py - fy / fl * camWant
-  local ez = pz - fz / fl * camWant
-  local t = segWallT(px, py, pz, ex, ey, ez)
+  local bx = -fx / fl * camWant
+  local by = -fy / fl * camWant
+  local bz = -fz / fl * camWant
+  -- five parallel rays (the middle, left, right, up, down) so that a wall corner or a door frame does not make the camera flicker
+  local rxx, rzz = -hz, hx
+  local tmin = nil
+  for k = 1, 5 do
+    local ox, oy, oz = 0, 0, 0
+    if k == 2 then ox, oz = rxx * 0.25, rzz * 0.25
+    elseif k == 3 then ox, oz = -rxx * 0.25, -rzz * 0.25
+    elseif k == 4 then oy = 0.2
+    elseif k == 5 then oy = -0.2 end
+    local t = segWallT(px + ox, py + oy, pz + oz, px + ox + bx, py + oy + by, pz + oz + bz)
+    if t ~= nil and (tmin == nil or t < tmin) then tmin = t end
+  end
   local free = camWant
-  if t ~= nil then free = math.max(0.35, camWant * t - 0.3) end      -- never more than 0.3 m before the wall, and down to 0.35 m from you
-  if free < camNow then camNow = free else camNow = math.min(free, camNow + 10 * dt) end
+  if tmin ~= nil then free = math.max(0.35, camWant * tmin - 0.3) end
+  if free < camNow then
+    -- a wall is behind you: the camera comes in quickly (but smoothly), and stays in for a while
+    camNow = camNow + (free - camNow) * math.min(1, 14 * dt)
+    camHold = 0.5
+  else
+    -- the way is free: only after half a second the camera goes back out, slowly (no flicker at doors and corners)
+    camHold = camHold - dt
+    if camHold <= 0 then camNow = math.min(free, camNow + 3 * dt) end
+  end
   if math.abs(camNow - (camera.dist or 0)) > 0.02 then camera.dist = camNow end
 end
 
@@ -4612,9 +4632,13 @@ function update(dt)
     if fl ~= nil then
       local feet = self.y - 0.9
       if feet > fl - 0.8 and feet < fl + 0.8 then
-        self.y = fl + 0.9
-        self.vy = 0
-        onStairs = true
+        -- the stair floor never pulls you DOWN into a floor you already stand on (the floors of the school are a little higher than its stairs:
+        -- pulling down and being pushed up again made you shake); going up a stair, or down it in the air, works as before
+        if fl > feet - 0.02 or not self.grounded then
+          self.y = fl + 0.9
+          self.vy = 0
+          onStairs = true
+        end
       end
     end
   end
@@ -4650,6 +4674,8 @@ function update(dt)
       end
       local fall = self.vy * dt
       if fall < -0.6 then fall = -0.6 elseif fall > 0.6 then fall = 0.6 end   -- no falling through a floor on a slow frame
+      -- standing on a floor: gravity may only press you a little into it each frame (on a slow frame it was up to 25 cm, and the floor pushed you back up: a shake)
+      if self.grounded and fall < -0.03 then fall = -0.03 end
       self.y = self.y + fall
     end
   end
