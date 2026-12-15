@@ -234,46 +234,17 @@ object SoundGen {
     }
 
     /**
-     * One footstep, made to sound like the footsteps of PUBG (the numbers come from measuring a PUBG footstep test: how the sound is
-     * spread over the low, middle and high pitches, and how fast it dies away): two ringing tones and a band of noise.
-     * [muffled] is how a step sounds from another floor: only the low part comes through.
+     * The footsteps on the three grounds, two of each (left / right foot), and the dull ones from another floor.
+     * They come from [StepSamples]: made with the measured sound colour and decay of PUBG footsteps (see there).
      */
-    private fun step(seed: Long, vf: Float, f1: Float, d1: Float, a1: Float, f2: Float, d2: Float, a2: Float,
-                     alo: Float, ahi: Float, dn: Float, an: Float, att: Float, muffled: Boolean): ByteArray {
-        val r = Rng(seed)
-        var l1 = 0f
-        var l2 = 0f
-        var m1 = 0f
-        var m2 = 0f
-        val mc = 0.045f
-        return wav(0.22f, 0.85f) { t, _ ->
-            val n = r.next()
-            l1 += (n - l1) * ahi
-            l2 += (n - l2) * alo
-            val band = l1 - l2
-            var x = a1 * tone(f1 * vf, t) * exp(-t * d1) + a2 * tone(f2 * vf, t) * exp(-t * d2) +
-                an * band * exp(-t * dn) * (1f - exp(-t * att))
-            if (muffled) {
-                m1 += (x - m1) * mc
-                m2 += (m1 - m2) * mc
-                x = m2 * exp(-t * 20f)
-            }
-            x
-        }
-    }
-
-    /** The footsteps on the three grounds, two of each (left / right foot), and the dull ones from another floor. */
     private fun steps(): Map<String, ByteArray> {
         val m = HashMap<String, ByteArray>()
         for (v in 1..2) {
-            val vf = if (v == 1) 1f else 1.07f
-            val seed = 100L + v * 17
-            for (mf in 0..1) {
-                val tag = if (mf == 1) "m" else ""
-                val mu = mf == 1
-                m["step_road_$tag$v.wav"] = step(seed, vf, 700f, 25.4f, 0.614f, 193.2f, 23.9f, 0.409f, 0.063f, 0.742f, 137f, 0.178f, 1440f, mu)
-                m["step_grass_$tag$v.wav"] = step(seed + 1, vf, 700f, 20f, 0.118f, 1069.7f, 63.7f, 0.204f, 0.014f, 0.067f, 21.5f, 1.785f, 1067f, mu)
-                m["step_wood_$tag$v.wav"] = step(seed + 2, vf, 113.4f, 20.6f, 1.0f, 484.3f, 20f, 0.936f, 0.07f, 0.30f, 82f, 0.15f, 218f, mu)
+            for (ground in arrayOf("road", "grass", "wood")) {
+                val own = StepSamples.data[ground + "_" + v]
+                val dull = StepSamples.data["muffled_" + v]
+                if (own != null) m["step_" + ground + "_" + v + ".wav"] = android.util.Base64.decode(own, android.util.Base64.DEFAULT)
+                if (dull != null) m["step_" + ground + "_m" + v + ".wav"] = android.util.Base64.decode(dull, android.util.Base64.DEFAULT)
             }
         }
         return m
