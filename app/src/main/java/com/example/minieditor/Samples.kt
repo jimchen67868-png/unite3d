@@ -1103,7 +1103,7 @@ function updateFootsteps(dt, hspeed)
   stepAcc = stepAcc - stride
   stepFoot = 3 - stepFoot
   if self.inWater then
-    playSound("splash", vol * 0.5, 1.5)
+    playSound("step_water_" .. stepFoot, vol * 1.2, 0.95 + math.random() * 0.1)
     return
   end
   local kind = surfaceUnder(self.x, self.y - 0.9, self.z, roofTop)
@@ -4612,11 +4612,11 @@ function update(dt)
       rippleT = moving and 0.35 or 0.9
       ripple(self.x, wy + 0.04, self.z)
     end
-    if moving then
+    if moving and swimming then
       strokeT = strokeT - dt
       if strokeT <= 0 then
-        strokeT = swimming and 0.75 or 0.5
-        playSound("swim", swimming and 0.6 or 0.35, 0.9 + math.random() * 0.2)
+        strokeT = 0.485      -- the swim strokes of PUBG come about every half second, one after the other without a gap
+        playSound("swim", 0.7, 0.97 + math.random() * 0.06)
       end
     end
   end
@@ -4929,7 +4929,8 @@ function botStep(sp)
   local fall = 1 - d / 50
   local vol = 0.95 * fall * fall
   if self.inWater then
-    if vol > 0.03 then playSound("splash", vol * 0.4, 1.5, panTo(self.x, self.z)) end
+    stepFoot = 3 - stepFoot
+    if vol > 0.03 then playSound("step_water_" .. stepFoot, vol, 0.95 + math.random() * 0.1, panTo(self.x, self.z)) end
     return
   end
   local muffled = math.abs(dy) > 2.6
@@ -6124,7 +6125,7 @@ function update(dt)
   if moving and swimming then
     swimSndT = swimSndT - dt
     if swimSndT <= 0 then
-      swimSndT = 0.75
+      swimSndT = 0.485
       local sdx, sdz = self.x - player.x, self.z - player.z
       local sd = math.sqrt(sdx * sdx + sdz * sdz)
       if sd < 40 then playSound("swim", 0.6 * (1 - sd / 40), 0.9 + math.random() * 0.2, panTo(self.x, self.z)) end

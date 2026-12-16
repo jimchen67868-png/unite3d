@@ -246,7 +246,13 @@ object SoundGen {
                 if (own != null) m["step_" + ground + "_" + v + ".wav"] = android.util.Base64.decode(own, android.util.Base64.DEFAULT)
                 if (dull != null) m["step_" + ground + "_m" + v + ".wav"] = android.util.Base64.decode(dull, android.util.Base64.DEFAULT)
             }
+            // a step in shallow water
+            val water = StepSamples.data["water_" + v]
+            if (water != null) m["step_water_" + v + ".wav"] = android.util.Base64.decode(water, android.util.Base64.DEFAULT)
         }
+        // the swim strokes (about one every half second; the clip is as long as the stroke, so it runs on without a gap)
+        val swim = StepSamples.data["swim_1"]
+        if (swim != null) m["swim.wav"] = android.util.Base64.decode(swim, android.util.Base64.DEFAULT)
         return m
     }
 
