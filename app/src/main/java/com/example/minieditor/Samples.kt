@@ -6168,9 +6168,17 @@ function start()
   vyAir = 0
   vyGround = 0
   flipMode = 0      -- 0 normal, 1 rolling over, 2 lying on its roof
+  flipKind = "pitch"     -- "pitch": over the nose, "roll": over the side
+  flipTo = 0
   flipT = 0
   flipFrom = 0
   flipTimer = 0
+  rollDeg = 0       -- how much the body is tilted sideways (the slope across the car, the lean in a corner; 180 = on its roof)
+  leanRoll = 0
+  leanPitch = 0
+  aLongS = 0
+  lastSpeed = 0
+  tipT = 0
   heading = self.ry
   self.speed = 0
   self.driven = false
@@ -6184,6 +6192,13 @@ end
 -- puts an object at a spot given in the car's own frame (x right, y up, z back) and turns it
 function put(o, lx, ly, lz, nx, nz, cs, sn, cp, sp, ry2, rx2, rz2)
   if o == nil then return end
+  if rollDeg ~= 0 then
+    -- the car is tilted sideways: its parts turn around the long axis of the car
+    local rr = math.rad(rollDeg)
+    local cr, sr = math.cos(rr), math.sin(rr)
+    lx, ly = lx * cr - ly * sr, lx * sr + ly * cr
+    rz2 = (rz2 or 0) + rollDeg
+  end
   local y2 = ly * cp - lz * sp
   local z2 = ly * sp + lz * cp
   o.x = nx + lx * cs + z2 * sn
@@ -6260,7 +6275,7 @@ function update(dt)
     throttle = input.joyY
     steer = input.joyX
   end
-  if airborne then      -- in the air there is no gas, no brake and no steering
+  if airborne or flipMode ~= 0 then      -- in the air, and when it lies on its roof, there is no gas, no brake and no steering
     throttle = 0
     steer = 0
   end
@@ -6282,7 +6297,11 @@ function update(dt)
   local dir = 1
   if speed < 0 then dir = -1 end
   local oldHeading = heading
-  heading = heading - steer * 62 * math.min(1, math.abs(speed) / 7) * dir * dt
+  -- the tyres hold only so much sideways acceleration (about 11 m/s2): at high speed the car turns less (it understeers), like a real car
+  local rate = steer * 62 * math.min(1, math.abs(speed) / 7)
+  local maxRate = math.deg(11 / math.max(math.abs(speed), 1))
+  if rate > maxRate then rate = maxRate elseif rate < -maxRate then rate = -maxRate end
+  heading = heading - rate * dir * dt
   if nf > 0 then
     local k = math.min(1, math.abs(speed) / 8)
     heading = heading + (lf - rf) * 12 * k * dir * dt + (math.random() - 0.5) * nf * 40 * k * dt
@@ -6298,6 +6317,15 @@ function update(dt)
       -- a hard crash hurts the people inside
       if pl ~= nil and pl.car == self.name and math.abs(speed) > 14 then pl.hp = pl.hp - (math.abs(speed) - 14) * 1.5 end
     end
+    -- a very hard crash can roll the car over (a wall, a rock, a tree at high speed)
+    if math.abs(speed) > 21 and flipMode == 0 and not airborne and math.random() < 0.5 then
+      flipMode = 1
+      flipKind = "roll"
+      flipT = 0
+      flipFrom = rollDeg
+      if math.random() < 0.5 then flipTo = 180 else flipTo = -180 end
+      log("The car rolled over!")
+    end
     speed = -speed * 0.25
     if blockedAt(pl, nx, nz, heading) then   -- the turn itself ran into something: keep the old heading
       heading = oldHeading
@@ -6312,21 +6340,32 @@ function update(dt)
     local gnd = math.max(g, (gF + gB) / 2) + 0.55
     local grav = world.gravity or 20
     if flipMode == 1 then
-      -- the car tumbles forward (nose down and over) and lands on its roof
+      -- the car tumbles over (forward over the nose, or sideways) and lands on its roof
       flipT = flipT + dt
       local k = math.min(1, flipT / 0.9)
-      self.rx = flipFrom + (-180 - flipFrom) * k
+      if flipKind == "roll" then
+        self.rx = math.deg(math.atan2(gF - gB, 3.8))
+        rollDeg = flipFrom + (flipTo - flipFrom) * k
+      else
+        self.rx = flipFrom + (-180 - flipFrom) * k
+        rollDeg = 0
+      end
       self.y = gnd + 0.9 * math.sin(3.14159 * k) + 0.45 * k
       speed = speed * (1 - 1.2 * dt)
       if k >= 1 then
         flipMode = 2
         flipTimer = 0
-        speed = 0
         playSound("hit", 0.9, 0.5)
       end
     elseif flipMode == 2 then
-      -- on its roof like in PUBG: it stays like this (it is never put back on its wheels), and you can still drive it
-      self.rx = -180
+      -- on its roof like in PUBG: it stays like this (it is never put back on its wheels) and it cannot be driven; it slides to a stop
+      if flipKind == "roll" then
+        self.rx = math.deg(math.atan2(gF - gB, 3.8))
+        rollDeg = flipTo
+      else
+        self.rx = -180
+        rollDeg = 0
+      end
       self.y = gnd + 0.45
     elseif airborne then
       -- in the air: gravity pulls it down, it keeps its speed and its direction, and the nose follows the way it flies
@@ -6350,8 +6389,9 @@ function update(dt)
         vyGround = 0
         vyAir = 0
         if airRx - slope < -38 and hitV > 6 then
-          -- it comes down too steeply on its nose: it flips over (and you can still drive it)
+          -- it comes down too steeply on its nose: it flips over and cannot be driven any more
           flipMode = 1
+          flipKind = "pitch"
           flipT = 0
           flipFrom = airRx
           log("The car flipped over!")
@@ -6375,6 +6415,41 @@ function update(dt)
       end
     end
   end
+  -- how the body sits: it banks with the slope across the car, leans in a corner, dips when you brake and squats when you accelerate (springs);
+  -- on a steep slope across the car, or leaning too much on a slope, a fast car rolls over
+  if flipMode == 0 and not airborne then
+    local cr0, sr0 = math.cos(r), math.sin(r)
+    local gR = groundHeight(nx + cr0, nz - sr0)
+    local gL = groundHeight(nx - cr0, nz + sr0)
+    local slopeRoll = 0
+    if gR ~= nil and gL ~= nil then slopeRoll = math.deg(math.atan2(gR - gL, 2.0)) end
+    local aL = (speed - lastSpeed) / math.max(dt, 0.001)
+    lastSpeed = speed
+    aLongS = aLongS + (aL - aLongS) * math.min(1, 5 * dt)
+    leanPitch = leanPitch + (math.max(-4, math.min(4, aLongS * 0.12)) - leanPitch) * math.min(1, 6 * dt)
+    local latTarget = math.max(-6, math.min(6, 0.4 * speed * math.rad(rate)))
+    leanRoll = leanRoll + (latTarget - leanRoll) * math.min(1, 6 * dt)
+    local tipRoll = slopeRoll * 0.9 + leanRoll
+    rollDeg = math.max(-30, math.min(30, slopeRoll * 0.9)) + leanRoll
+    self.rx = self.rx + leanPitch
+    if math.abs(tipRoll) > 38 and math.abs(speed) > 4 then
+      tipT = tipT + dt
+      if tipT > 0.3 then
+        flipMode = 1
+        flipKind = "roll"
+        flipT = 0
+        flipFrom = rollDeg
+        if tipRoll > 0 then flipTo = 180 else flipTo = -180 end
+        tipT = 0
+        log("The car rolled over!")
+      end
+    else
+      tipT = 0
+    end
+  elseif flipMode == 0 then
+    rollDeg = rollDeg * (1 - math.min(1, 3 * dt))      -- in the air the body comes level again
+  end
+  self.rz = rollDeg
   self.x = nx
   self.z = nz
   self.speed = speed
