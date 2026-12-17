@@ -9849,6 +9849,8 @@ end
         val zone = mk(scene, Shape.SPHERE, "Zone", zcx, -3f, zcz, 0.3f, 0.3f, 0.3f, floatArrayOf(0.3f, 0.5f, 1f), zoneScript)
         zone.shadow = false
         zone.opacity = 0.55f      // the opacity of the blue storm wall: select "Zone" in the editor to change it
+        // the marker for the aiming mark: a game shows the crosshair only when it has this object (Add > Controls > Crosshair)
+        mk(scene, Shape.CUBE, "Crosshair", 0f, -2f, 0f, 0.3f, 0.3f, 0.3f, floatArrayOf(0.5f, 0.5f, 0.5f)).let { it.shadow = false; it.collider = 0 }
 
         scene.addJoystick()
         scene.addButton()?.let { it.name = "Jump"; it.x = 90f; it.y = 48f; it.sx = 0.9f }

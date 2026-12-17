@@ -65,6 +65,7 @@ class MainActivity : Activity(), SensorEventListener {
     private var gameMode = false
     private lateinit var moreRows: LinearLayout
     private lateinit var crosshair: CrosshairView
+    private var crossEnabled: Boolean? = null      // does this project have a "Crosshair" object? (looked up when the game starts)
     private lateinit var bagView: BagView
     private lateinit var settingsView: SettingsView
     private var bagTap = ""
@@ -1075,7 +1076,9 @@ end
             if (!playing) return
             val scoped = playing && editor.renderer.fov < 20f   // zoomed in a lot: the sniper scope
             if ((scope.visibility == View.VISIBLE) != scoped) scope.visibility = if (scoped) View.VISIBLE else View.GONE
-            val wantCross = !scoped   // the crosshair is shown in 1st and 3rd person (the scope has its own)
+            // the aiming mark is optional, like the joystick: it shows only when the project has an object named "Crosshair" (Add > Controls > Crosshair)
+            if (crossEnabled == null) crossEnabled = scene.objects.any { it.name.equals("Crosshair", true) }
+            val wantCross = crossEnabled == true && !scoped   // 1st and 3rd person (the scope has its own)
             if ((crosshair.visibility == View.VISIBLE) != wantCross) crosshair.visibility = if (wantCross) View.VISIBLE else View.GONE
             val dt0 = if (lastFrame == 0L) 0.016f
             else ((frameTimeNanos - lastFrame) / 1_000_000_000f).coerceAtMost(0.1f)
@@ -1270,6 +1273,7 @@ end
         logLines.clear(); showLog()
         playing = true
         editor.playing = true
+        crossEnabled = null
         settingsView.visibility = View.VISIBLE
         reportAccessibility()
         joystick.reset()
@@ -3158,6 +3162,11 @@ end
         a("Sphere", "Basic", "ball round globe") { scene.add(Shape.SPHERE); editor.refresh() }
         a("Joystick (stick)", "Controls", "stick move control touch") { if (scene.addJoystick() == null) toast("Joystick already added") else editor.refresh() }
         a("Button", "Controls", "touch tap fire jump control") { scene.addButton(); editor.refresh() }
+        a("Crosshair (aiming mark)", "Controls", "aim aiming crosshair sight dot shooter") {
+            // a small marker under the ground: while it is in the project, the aiming mark shows in the middle of the screen when you play
+            scene.add(Shape.CUBE, null, "Crosshair").let { o -> o.x = 0f; o.y = -2f; o.z = 0f; o.sx = 0.3f; o.sy = 0.3f; o.sz = 0.3f; o.shadow = false; o.collider = 0 }
+            editor.refresh()
+        }
         a("Settings button", "Controls", "settings options gear sound volume sensitivity graphics shadows") {
             scene.addButton()?.let { it.name = "Settings"; it.x = 94f; it.y = 8f; it.sx = 0.6f }
             editor.refresh()
