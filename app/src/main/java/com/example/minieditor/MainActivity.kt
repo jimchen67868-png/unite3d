@@ -1309,6 +1309,7 @@ end
         editor.playing = false
         settingsView.closeAll()
         settingsView.visibility = View.GONE
+        Net.leave()      // the game stops: leave the multiplayer game
         crosshair.visibility = View.GONE
         zoomBar.visibility = View.VISIBLE
         joystick.reset()

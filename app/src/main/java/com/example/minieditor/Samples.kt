@@ -1110,6 +1110,417 @@ function updateFootsteps(dt, hspeed)
   playSound("step_" .. kind .. "_" .. stepFoot, vol, 0.95 + math.random() * 0.1)
 end
 
+-- ===== multiplayer on the same Wi-Fi: the other phones show up as soldiers; shots, hits, deaths and blasts go over the network =====
+-- (every phone runs its own copy of the island; the soldiers of the computer are taken out in a multiplayer game; vehicles and loot are not shared)
+mpOn = false
+remotes = {}
+rTracers = {}
+mpSendT = 0
+mpZoneT = 0
+mpDeadSent = false
+mpSeen = 0
+lastHitBy = 0
+MPCOL = { { 0.9, 0.2, 0.2 }, { 0.2, 0.5, 0.95 }, { 0.95, 0.8, 0.2 }, { 0.3, 0.8, 0.4 }, { 0.8, 0.3, 0.9 }, { 0.2, 0.85, 0.85 }, { 0.95, 0.5, 0.15 }, { 0.7, 0.7, 0.7 } }
+
+function mpr2(v)
+  return math.floor(v * 100 + 0.5) / 100
+end
+
+function mkPart(shape, sx, sy, sz, c)
+  local ok, o = pcall(spawn, shape, 0, -50, 0)
+  if not ok then return nil end
+  o.sx = sx
+  o.sy = sy
+  o.sz = sz
+  o.r = c[1]
+  o.g = c[2]
+  o.b = c[3]
+  o.collider = 0
+  return o
+end
+
+-- a soldier made of a few boxes for another player
+function makeAvatar(id)
+  local c = MPCOL[(id - 1) % #MPCOL + 1]
+  local d = { c[1] * 0.45, c[2] * 0.45, c[3] * 0.45 }
+  local r = { id = id, x = 0, y = -50, z = 0, tx = 0, ty = -50, tz = 0, ry = 0, tr = 0, stance = 0, sy = 1.8, hp = 100, alive = true,
+              last = time or 0, first = true, walk = 0, stepAcc = 0, stepFoot = 1, speed = 0, dead = 0 }
+  r.torso = mkPart("cube", 0.55, 0.7, 0.3, c)
+  r.head = mkPart("sphere", 0.32, 0.34, 0.32, { 0.9, 0.75, 0.62 })
+  r.legL = mkPart("cube", 0.22, 0.75, 0.26, d)
+  r.legR = mkPart("cube", 0.22, 0.75, 0.26, d)
+  r.armL = mkPart("cube", 0.16, 0.6, 0.2, c)
+  r.armR = mkPart("cube", 0.16, 0.6, 0.2, c)
+  r.gun = mkPart("cube", 0.08, 0.12, 0.8, { 0.12, 0.12, 0.14 })
+  return r
+end
+
+function removeRemote(id)
+  local r = remotes[id]
+  if r == nil then return end
+  for _, nm in ipairs({ "torso", "head", "legL", "legR", "armL", "armR", "gun" }) do
+    if r[nm] ~= nil then destroy(r[nm]) end
+  end
+  remotes[id] = nil
+end
+
+-- puts a part at (lx right, ly up, lf forward) from the soldier's feet
+function placePart(o, r, lx, ly, lf, k, rxd)
+  if o == nil then return end
+  local a = math.rad(r.ry)
+  local sn, cs = math.sin(a), math.cos(a)
+  o.x = r.x + lx * k * cs + lf * k * (-sn)
+  o.z = r.z + lx * k * (-sn) + lf * k * (-cs)
+  o.y = r.fy + ly * k
+  o.ry = r.ry
+  o.rx = rxd or 0
+  o.sy = o.sy0 or o.sy
+end
+
+function remoteStep(r)
+  local dx, dy, dz = r.x - self.x, r.y - self.y, r.z - self.z
+  local d = math.sqrt(dx * dx + dz * dz)
+  if d > 50 then return end
+  local fall = 1 - d / 50
+  local vol = 0.95 * fall * fall
+  if r.stance == 1 then vol = vol * 0.35 elseif r.stance == 2 then vol = vol * 0.12 end
+  if vol < 0.03 then return end
+  r.stepFoot = 3 - r.stepFoot
+  local muffled = math.abs(dy) > 2.6
+  if muffled then vol = vol * 0.8 end
+  local tag = "_"
+  if muffled then tag = "_m" end
+  local kind = surfaceUnder(r.x, r.fy, r.z, roofTop)
+  playSound("step_" .. kind .. tag .. r.stepFoot, vol, 0.95 + math.random() * 0.1, panToMe(r.x, r.z))
+end
+
+function updateRemote(r, dt)
+  if r.first then
+    r.x, r.y, r.z, r.ry = r.tx, r.ty, r.tz, r.tr
+    r.first = false
+  end
+  local f = math.min(1, 10 * dt)
+  local ox, oz = r.x, r.z
+  r.x = r.x + (r.tx - r.x) * f
+  r.y = r.y + (r.ty - r.y) * f
+  r.z = r.z + (r.tz - r.z) * f
+  local da = (r.tr - r.ry + 540) % 360 - 180
+  r.ry = r.ry + da * f
+  local spd = math.sqrt((r.x - ox) * (r.x - ox) + (r.z - oz) * (r.z - oz)) / math.max(dt, 0.001)
+  r.speed = r.speed + (spd - r.speed) * math.min(1, 6 * dt)
+  local k = (r.sy or 1.8) / 1.8
+  r.fy = r.y - (r.sy or 1.8) / 2
+  if r.alive then
+    local moving = r.speed > 0.6
+    if moving then r.walk = r.walk + dt * math.min(12, 2 + r.speed * 1.4) end
+    local sw = 0
+    if moving then sw = math.sin(r.walk) * 35 end
+    placePart(r.legL, r, -0.14, 0.375, 0, k, sw)
+    placePart(r.legR, r, 0.14, 0.375, 0, k, -sw)
+    placePart(r.torso, r, 0, 1.1, 0, k, 0)
+    placePart(r.head, r, 0, 1.62, 0, k, 0)
+    placePart(r.armL, r, -0.36, 1.12, 0.2, k, -70)
+    placePart(r.armR, r, 0.36, 1.12, 0.2, k, -70)
+    placePart(r.gun, r, 0.1, 1.1, 0.55, k, 0)
+    if moving then
+      r.stepAcc = r.stepAcc + r.speed * dt
+      if r.stepAcc >= 1.5 then
+        r.stepAcc = r.stepAcc - 1.5
+        remoteStep(r)
+      end
+    end
+  else
+    -- down: he lies on the ground
+    r.dead = r.dead + dt
+    placePart(r.torso, r, 0, 0.2, 0.3, 1, -85)
+    placePart(r.head, r, 0, 0.2, 0.95, 1, 0)
+    placePart(r.legL, r, -0.14, 0.14, -0.6, 1, -85)
+    placePart(r.legR, r, 0.14, 0.14, -0.6, 1, -85)
+    placePart(r.armL, r, -0.4, 0.14, 0.2, 1, -85)
+    placePart(r.armR, r, 0.4, 0.14, 0.2, 1, -85)
+    placePart(r.gun, r, 0.6, 0.1, 0.2, 1, 0)
+  end
+end
+
+-- which ear: -1 = left ... 1 = right, from where you look
+function panToMe(x, z)
+  local lx, lz = camera.fx or 0, camera.fz or -1
+  local ll = math.sqrt(lx * lx + lz * lz)
+  if ll < 0.001 then return 0 end
+  lx = lx / ll
+  lz = lz / ll
+  local dx, dz = x - self.x, z - self.z
+  local d = math.sqrt(dx * dx + dz * dz)
+  if d < 1.5 then return 0 end
+  return math.max(-1, math.min(1, (dx * -lz + dz * lx) / d))
+end
+
+function netShot(ox, oy, oz, dx, dy, dz)
+  net.send("S," .. mpr2(ox) .. "," .. mpr2(oy) .. "," .. mpr2(oz) .. "," .. mpr2(dx * 100) .. "," .. mpr2(dy * 100) .. "," .. mpr2(dz * 100))
+end
+
+-- a shot of another player: the sound from where he stands (in the right ear), the flash and a tracer
+function remoteShot(id, f)
+  local ox, oy, oz = tonumber(f[1]), tonumber(f[2]), tonumber(f[3])
+  local dx, dy, dz = (tonumber(f[4]) or 0) / 100, (tonumber(f[5]) or 0) / 100, (tonumber(f[6]) or 0) / 100
+  if ox == nil or oy == nil or oz == nil then return end
+  local hx, hz = ox - self.x, oz - self.z
+  local d = math.sqrt(hx * hx + hz * hz)
+  playSound("shot", math.max(0.1, 0.9 - d / 90), 0.9 + math.random() * 0.2, panToMe(ox, oz))
+  muzzleFlash(ox, oy, oz)
+  local ok, b = pcall(spawn, "cube", ox, oy, oz)
+  if ok then
+    b.sx = 0.035
+    b.sy = 0.035
+    b.sz = 2.2
+    b.ry = math.deg(math.atan2(dx, dz))
+    b.rx = -math.deg(math.asin(math.max(-1, math.min(1, dy))))
+    b.r = 1
+    b.g = 0.85
+    b.b = 0.3
+    b.emit = 1
+    b.shadow = false
+    b.collider = 0
+    rTracers[#rTracers + 1] = { o = b, vx = dx * 420, vy = dy * 420, vz = dz * 420, life = 0.35 }
+  end
+end
+
+function updateRTracers(dt)
+  for i = #rTracers, 1, -1 do
+    local t = rTracers[i]
+    t.life = t.life - dt
+    if t.life <= 0 then
+      destroy(t.o)
+      table.remove(rTracers, i)
+    else
+      t.o.x = t.o.x + t.vx * dt
+      t.o.y = t.o.y + t.vy * dt
+      t.o.z = t.o.z + t.vz * dt
+    end
+  end
+end
+
+-- my bullet passes another player: he takes the damage (the hit goes to his phone; he knows his armor)
+function hitRemote(ox, oy, oz, b, ex, ez, seg2, dist)
+  for id, r in pairs(remotes) do
+    if r.alive and r.ty > -40 then
+      local t = ((r.x - ox) * ex + (r.z - oz) * ez) / seg2
+      if t < 0 then t = 0 elseif t > 1 then t = 1 end
+      local dx, dz = r.x - (ox + ex * t), r.z - (oz + ez * t)
+      local dy = r.y - (oy + (b.y - oy) * t)
+      if dx * dx + dz * dz < 0.9 and math.abs(dy) < 0.6 * (r.sy or 1.8) + 0.2 then
+        local hy = (oy + (b.y - oy) * t) - r.y
+        local mul, zn = zoneMul(hy, math.sqrt(dx * dx + dz * dz))
+        local dmg = (b.dmg or 25) * mul * rangeMul(dist, b.near, b.far, b.minD)
+        net.sendR("H," .. id .. "," .. math.floor(dmg + 0.5) .. "," .. zn)
+        r.hp = r.hp - dmg
+        camera.hit = (zn == "head" or r.hp <= 0) and 2 or 1
+        playSound("hit", 0.7, zn == "head" and 1.4 or 1)
+        if zn == "head" then log("Headshot!") end
+        return true
+      end
+    end
+  end
+  return false
+end
+
+-- another player hit me: my armor takes a part of it
+function takeNetHit(dmg, zn, fromId)
+  if self.dead then return end
+  local red = 0
+  if zn == "head" then
+    red = armorRed("helmet")
+    self.wearH = (self.wearH or 0) + dmg * 0.5
+  elseif zn == "chest" or zn == "stomach" then
+    red = armorRed("vest")
+    self.wearV = (self.wearV or 0) + dmg * 0.5
+  elseif zn == "leg" then
+    red = armorRed("boots")
+    self.wearB = (self.wearB or 0) + dmg * 0.5
+  end
+  self.hp = self.hp - dmg * (1 - red)
+  lastHitBy = fromId
+end
+
+function mpSendState()
+  local alive = 1
+  if self.dead then alive = 0 end
+  net.send("P," .. mpr2(self.x) .. "," .. mpr2(self.y) .. "," .. mpr2(self.z) .. "," .. mpr2(self.ry or 0) .. "," .. stance .. "," ..
+    math.floor(self.hp) .. "," .. alive .. "," .. mpr2(self.sy or 1.8))
+end
+
+function mpZoneMsg()
+  local code = 2
+  if zone.state == "closes in" then code = 0 elseif zone.state == "SHRINKING" then code = 1 end
+  return "Z," .. mpr2(zone.x) .. "," .. mpr2(zone.z) .. "," .. mpr2(zone.radius) .. "," .. mpr2(zone.nextX or zone.x) .. "," .. mpr2(zone.nextZ or zone.z) .. "," ..
+    mpr2(zone.nextR or zone.radius) .. "," .. (zone.stage or 1) .. "," .. mpr2(zone.timeLeft or 0) .. "," .. code
+end
+
+function mpHandle(m)
+  local sid, body = string.match(m, "^(%d+)|(.*)")
+  if sid == nil then return end
+  local id = tonumber(sid)
+  if body == "__joined" then
+    log("Player " .. id .. " joined the game")
+    return
+  elseif body == "__left" then
+    removeRemote(id)
+    log("Player " .. id .. " left the game")
+    return
+  elseif body == "__lost" then
+    log("The connection to the host is lost")
+    return
+  end
+  local kind = string.sub(body, 1, 1)
+  local f = {}
+  for w in string.gmatch(string.sub(body, 3), "[^,]+") do f[#f + 1] = w end
+  if kind == "P" then
+    local r = remotes[id]
+    if r == nil then
+      r = makeAvatar(id)
+      remotes[id] = r
+      mpSeen = mpSeen + 1
+      log("Player " .. id .. " is in the game")
+    end
+    r.tx = tonumber(f[1]) or r.tx
+    r.ty = tonumber(f[2]) or r.ty
+    r.tz = tonumber(f[3]) or r.tz
+    r.tr = tonumber(f[4]) or r.tr
+    r.stance = tonumber(f[5]) or 0
+    r.hp = tonumber(f[6]) or 100
+    if f[7] == "0" then r.alive = false end
+    r.sy = tonumber(f[8]) or 1.8
+    r.last = time or 0
+  elseif kind == "S" then
+    remoteShot(id, f)
+  elseif kind == "H" then
+    if tonumber(f[1]) == net.id then takeNetHit(tonumber(f[2]) or 0, f[3] or "chest", id) end
+  elseif kind == "D" then
+    local r = remotes[id]
+    if r ~= nil then r.alive = false end
+    local killer = tonumber(f[1]) or 0
+    if killer == net.id then
+      log("You killed player " .. id .. "!")
+    elseif killer ~= 0 then
+      log("Player " .. id .. " was killed by player " .. killer)
+    else
+      log("Player " .. id .. " is dead")
+    end
+  elseif kind == "X" then
+    local x, y, z = tonumber(f[1]), tonumber(f[2]), tonumber(f[3])
+    if x ~= nil and y ~= nil and z ~= nil then explode(x, y, z, tonumber(f[4]) or 10, 0, tonumber(f[5]) or 100, true) end
+  elseif kind == "Z" and id == 1 and zone ~= nil then
+    -- the storm of the host: the storm script of this phone follows it
+    zone.netOn = true
+    zone.ncx = tonumber(f[1]) or 0
+    zone.ncz = tonumber(f[2]) or 0
+    zone.ncr = tonumber(f[3]) or 40
+    zone.nnx = tonumber(f[4]) or 0
+    zone.nnz = tonumber(f[5]) or 0
+    zone.nnr = tonumber(f[6]) or 40
+    zone.nstage = tonumber(f[7]) or 1
+    zone.ntime = tonumber(f[8]) or 0
+    zone.nstate = tonumber(f[9]) or 0
+  end
+end
+
+function startMultiplayer()
+  mpOn = true
+  remotes = {}
+  rTracers = {}
+  mpDeadSent = false
+  mpSeen = 0
+  mpSendT = 0
+  mpZoneT = 0
+  -- the soldiers of this phone are not part of the shared game: take them away
+  for k = 1, NBOTS do
+    local e = bots[k]
+    if e ~= nil then
+      destroy(e)
+      bots[k] = nil
+    end
+  end
+  -- every player starts at another place on the island (chosen from the shared number and the player number)
+  math.randomseed(net.seed * 31 + net.id * 17)
+  local zr = (zone ~= nil and zone.radius) or 60
+  local zx, zz = (zone ~= nil and zone.x) or 0, (zone ~= nil and zone.z) or 0
+  for k = 1, 40 do
+    local a = math.random() * 6.2832
+    local d = zr * 0.15 + math.random() * zr * 0.6
+    local x, z = zx + math.cos(a) * d, zz + math.sin(a) * d
+    local g = groundHeight(x, z)
+    local w = waterHeight(x, z)
+    if g ~= nil and (w == nil or g > w + 0.4) then
+      self.x = x
+      self.z = z
+      self.y = g + 2
+      self.vy = 0
+      break
+    end
+  end
+  math.randomseed(net.seed + math.floor((time or 0) * 1000) + net.id * 7)
+  log("MULTIPLAYER: you are player " .. net.id .. ". Players: " .. net.players .. ". The computer soldiers are out: only players fight.")
+end
+
+function stopMultiplayer()
+  mpOn = false
+  for id, r in pairs(remotes) do removeRemote(id) end
+  remotes = {}
+  for i = 1, #rTracers do destroy(rTracers[i].o) end
+  rTracers = {}
+  log("You left the multiplayer game")
+end
+
+function mpWon()
+  if mpSeen == 0 then return false end
+  for id, r in pairs(remotes) do
+    if r.alive then return false end
+  end
+  return not self.dead
+end
+
+function mpText()
+  if not mpOn then return "" end
+  local n = 0
+  if not self.dead then n = 1 end
+  for id, r in pairs(remotes) do
+    if r.alive then n = n + 1 end
+  end
+  return "   Players alive " .. n
+end
+
+function updateMultiplayer(dt)
+  if net == nil then return end
+  if net.active and not mpOn then
+    startMultiplayer()
+  elseif mpOn and not net.active then
+    stopMultiplayer()
+  end
+  if not mpOn then return end
+  local msgs = net.recv()
+  for i = 1, #msgs do mpHandle(msgs[i]) end
+  mpSendT = mpSendT - dt
+  if mpSendT <= 0 then
+    mpSendT = 0.1
+    mpSendState()
+  end
+  if net.isHost and zone ~= nil then
+    mpZoneT = mpZoneT - dt
+    if mpZoneT <= 0 then
+      mpZoneT = 0.5
+      net.send(mpZoneMsg())
+    end
+  end
+  for id, r in pairs(remotes) do
+    updateRemote(r, dt)
+    if (time or 0) - r.last > 8 then
+      removeRemote(id)
+      log("Player " .. id .. " lost the connection")
+    end
+  end
+  updateRTracers(dt)
+end
+
 -- the storm for the info line: phase, what it does, how long, and how far the safe zone is
 function zoneText()
   local t = "Zone " .. (zone.stage or 1) .. " " .. (zone.state or "") .. " " .. math.ceil(zone.timeLeft or 0) .. "s"
@@ -2586,6 +2997,7 @@ function shoot()
   playSound("shot", W.vol, W.pitch * (0.97 + math.random() * 0.06))
   local fx0, fy0, fz0, ox, oy, oz = aimDir(W.assist)
   muzzleFlash(ox, oy, oz)
+  if mpOn then netShot(ox, oy, oz, fx0, fy0, fz0) end
   if W.rocket then
     launchRocket(fx0, fy0, fz0, ox, oy, oz)
     return
@@ -2927,6 +3339,7 @@ function updateBullets(dt)
           end
         end
       end
+      if not botHit and mpOn then botHit = hitRemote(ox, oy, oz, b, ex, ez, seg2, dist) end
     end
     local vehHit = false
     if not botHit then vehHit = bulletVsVehicles(b, ox, oy, oz, dist) end
@@ -3886,6 +4299,7 @@ function explode(x, y, z, R, dmgB, dmgP, fromBot)
   R = R or 10
   dmgB = dmgB or 200
   dmgP = dmgP or 100
+  if mpOn and not fromBot then net.sendR("X," .. mpr2(x) .. "," .. mpr2(y) .. "," .. mpr2(z) .. "," .. R .. "," .. dmgP) end
   playSound("boom", 1, 0.9 + math.random() * 0.2)
   -- the vehicles near the blast take damage (full in the middle, less and less out to the edge)
   for i = 1, #cars do
@@ -4469,6 +4883,7 @@ function update(dt)
   updateWrecks(dt)
   processBotQueues()
   updateCameraArm(dt)
+  updateMultiplayer(dt)
   updateSmoke(dt)
   updateFires(dt)
   updateFlash(dt)
@@ -4793,6 +5208,10 @@ function update(dt)
   lastHp = self.hp
   if self.hp <= 0 then
     self.dead = true
+    if mpOn and not mpDeadSent then
+      mpDeadSent = true
+      net.sendR("D," .. lastHitBy)
+    end
     deadG = groundHeight(self.x, self.z)
     for k, part in pairs(P) do
       if part ~= nil then part.opacity = 1 end
@@ -4801,14 +5220,14 @@ function update(dt)
     log("YOU DIED.  Enemies left: " .. countAlive())
     return
   end
-  if not over and countAlive() == 0 then
+  if not over and ((not mpOn and countAlive() == 0) or (mpOn and mpWon())) then
     over = true
     log("WINNER WINNER CHICKEN DINNER!")
   end
   statT = statT - dt
   if statT <= 0 and not over then
     statT = 8
-    log("HP " .. math.floor(self.hp) .. "   " .. W.name .. " " .. mag .. "/" .. reserve .. "   Grenades " .. grenades .. " Smoke " .. smokes .. " Fire " .. fires .. "   Medkits " .. medkits .. "   Flash " .. flashes .. "  Pain " .. painkillers .. " (boost " .. math.floor(boost) .. ")   Armor " .. armorText() .. "   Enemies " .. countAlive() .. "   " .. zoneText())
+    log("HP " .. math.floor(self.hp) .. "   " .. W.name .. " " .. mag .. "/" .. reserve .. "   Grenades " .. grenades .. " Smoke " .. smokes .. " Fire " .. fires .. "   Medkits " .. medkits .. "   Flash " .. flashes .. "  Pain " .. painkillers .. " (boost " .. math.floor(boost) .. ")   Armor " .. armorText() .. "   Enemies " .. countAlive() .. mpText() .. "   " .. zoneText())
   end
 end
 """
@@ -7532,6 +7951,19 @@ function start()
 end
 
 function update(dt)
+  -- in a multiplayer game the storm of the host is the storm of everybody: this phone only copies it
+  local follow = net ~= nil and net.active and not net.isHost and self.netOn == true
+  if follow then
+    cx = self.ncx
+    cz = self.ncz
+    r = self.ncr
+    nx = self.nnx
+    nz = self.nnz
+    nr = self.nnr
+    stage = self.nstage
+    pt = self.ntime
+    if self.nstate == 0 then self.state = "closes in" elseif self.nstate == 1 then self.state = "SHRINKING" else self.state = "final circle" end
+  else
   local st = stages[stage]
   if st ~= nil then
     pt = pt - dt
@@ -7582,6 +8014,7 @@ function update(dt)
   else
     self.state = "final circle"
     pt = 0
+  end
   end
   -- the opacity of this "Zone" object (set it in the editor) is the opacity of the blue wall: 0.2 very see-through ... 1 solid
   if self.opacity ~= lastOp then

@@ -25,7 +25,7 @@ class SettingsView(ctx: Context) : View(ctx) {
 
     private var open = false
     private var tab = 0
-    private val tabNames = arrayOf("SOUND", "SENSITIVITY", "GRAPHICS", "CONTROLS")
+    private val tabNames = arrayOf("SOUND", "SENS.", "GRAPHICS", "CONTROLS", "ONLINE")
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.DEFAULT_BOLD }
     private val rect = RectF()
@@ -39,7 +39,7 @@ class SettingsView(ctx: Context) : View(ctx) {
 
     // the panel is made in a 150 x 112 box and scaled to the screen
     private val closeR = RectF(136f, 3f, 147f, 14f)
-    private fun tabR(i: Int) = RectF(6f + i * 35f, 17f, 6f + i * 35f + 33.5f, 27f)
+    private fun tabR(i: Int) = RectF(6f + i * 28.6f, 17f, 6f + i * 28.6f + 27.4f, 27f)
 
     private class Item(val kind: Int, val label: String, val y: Float) {
         var min = 0f
@@ -83,6 +83,25 @@ class SettingsView(ctx: Context) : View(ctx) {
                 toggle("Shadows", { if (GameSettings.shadows) 1f else 0f }, { GameSettings.shadows = it > 0.5f })
                 seg("View distance", arrayOf("LOW", "MEDIUM", "HIGH", "ULTRA"), { GameSettings.viewLevel.toFloat() }, { GameSettings.viewLevel = it.toInt() })
                 hint("Less shadow and a shorter view distance = more fps.")
+            }
+            4 -> {
+                // multiplayer on the same Wi-Fi or hotspot: one phone hosts, the others join (both need the same game)
+                hint(Net.status)
+                val me = android.os.Build.MODEL ?: "Player"
+                if (!Net.active) {
+                    button("HOST A GAME (this phone)") { Net.startHost(me); invalidate() }
+                    button(if (Net.searching) "STOP LOOKING" else "LOOK FOR GAMES ON THIS WI-FI") { Net.toggleSearch(me); invalidate() }
+                    var shown = 0
+                    for (h in Net.hosts.values) {
+                        if (shown >= 2) break
+                        shown++
+                        val hip = h.ip
+                        button("JOIN: " + h.name) { Net.join(hip, me); invalidate() }
+                    }
+                } else {
+                    hint("Players in the game: " + Net.players() + (if (Net.isHost) "  (you are the host)" else "  (you are player " + Net.myId + ")"))
+                    button("LEAVE THE GAME") { Net.leave(); invalidate() }
+                }
             }
             else -> {
                 slider("Button size", 0.6f, 1.6f, { GameSettings.btnScale }, { GameSettings.btnScale = it })
@@ -165,7 +184,7 @@ class SettingsView(ctx: Context) : View(ctx) {
         text(c, "SETTINGS", 6f, 12f, 7f, 0xFFFFFFFF.toInt())
         box(c, closeR, 0xFF2A323B.toInt(), 0xFF566270.toInt(), 0.5f)
         text(c, "X", (closeR.left + closeR.right) / 2f, closeR.bottom - 3f, 6f, 0xFFFFFFFF.toInt(), Paint.Align.CENTER)
-        for (i in 0 until 4) {
+        for (i in 0 until 5) {
             val r = tabR(i)
             val on = i == tab
             box(c, r, if (on) 0xFF2A2418.toInt() else 0xFF1E252D.toInt(), if (on) 0xFFF5A623.toInt() else 0xFF3A424C.toInt(), if (on) 1f else 0.5f)
@@ -212,12 +231,13 @@ class SettingsView(ctx: Context) : View(ctx) {
             }
         }
         c.restore()
+        if (tab == 4) postInvalidateDelayed(500)      // the list of games and the status change by themselves
     }
 
     private fun hitKey(x: Float, y: Float): String? {
         if (closeR.contains(x, y)) return "close"
         if (x < 0f || y < 0f || x > 150f || y > 112f) return "out"
-        for (i in 0 until 4) if (tabR(i).contains(x, y)) return "tab$i"
+        for (i in 0 until 5) if (tabR(i).contains(x, y)) return "tab$i"
         for ((idx, m) in items().withIndex()) {
             when (m.kind) {
                 0 -> if (sliderR(m).contains(x, y)) return "sl$idx"

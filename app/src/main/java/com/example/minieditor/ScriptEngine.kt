@@ -185,6 +185,37 @@ class ScriptEngine(private val scene: Scene, private val log: (String) -> Unit) 
         }
     }
 
+    // ---- multiplayer on the same Wi-Fi: net.send(text), net.sendR(text) (must arrive), net.recv() = the messages "id|text" that came;
+    // and the fields net.active, net.isHost, net.id, net.seed, net.players (see Net.kt)
+    private val netTable = LuaTable()
+    private val netSendFn = object : VarArgFunction() {
+        override fun invoke(args: Varargs): Varargs { Net.send(args.arg(1).tojstring()); return LuaValue.NONE }
+    }
+    private val netSendRFn = object : VarArgFunction() {
+        override fun invoke(args: Varargs): Varargs { Net.sendR(args.arg(1).tojstring()); return LuaValue.NONE }
+    }
+    private val netRecvFn = object : VarArgFunction() {
+        override fun invoke(args: Varargs): Varargs {
+            val t = LuaTable()
+            var i = 0
+            for (m in Net.drain()) { i++; t.set(i, LuaValue.valueOf(m)) }
+            return t
+        }
+    }
+
+    private fun refreshNet() {
+        if (netTable.get("send").isnil()) {
+            netTable.set("send", netSendFn)
+            netTable.set("sendR", netSendRFn)
+            netTable.set("recv", netRecvFn)
+        }
+        netTable.set("active", LuaValue.valueOf(Net.active))
+        netTable.set("isHost", LuaValue.valueOf(Net.isHost))
+        netTable.set("id", LuaValue.valueOf(Net.myId))
+        netTable.set("seed", LuaValue.valueOf(Net.seed))
+        netTable.set("players", LuaValue.valueOf(Net.players()))
+    }
+
     private val stopMusicFn = object : VarArgFunction() {
         override fun invoke(args: Varargs): Varargs { audio?.stopMusic(); return LuaValue.NONE }
     }
@@ -696,6 +727,7 @@ class ScriptEngine(private val scene: Scene, private val log: (String) -> Unit) 
             tableOwner[t] = o
             if (!nameIndex.containsKey(o.name)) nameIndex[o.name] = o
         }
+        refreshNet()
         updateInput()
         pushWorld()
         for (t in tables.values) t.set("grounded", LuaValue.FALSE)
@@ -710,6 +742,7 @@ class ScriptEngine(private val scene: Scene, private val log: (String) -> Unit) 
                 g.set("world", world)
                 g.set("camera", camera)
                 g.set("find", findFn)
+                g.set("net", netTable)
                 g.set("findAll", findAllFn)
                 g.set("spawn", spawnFn)
                 g.set("groundHeight", groundFn)
@@ -764,6 +797,7 @@ class ScriptEngine(private val scene: Scene, private val log: (String) -> Unit) 
         }
         val p0 = System.nanoTime()
         tPre += p0 - tStart
+        refreshNet()
         for (inst in instances.toList()) {
             inst.globals.set("time", time.toDouble())
             inst.globals.set("dt", dt.toDouble())
