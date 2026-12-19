@@ -86,21 +86,21 @@ class SettingsView(ctx: Context) : View(ctx) {
             }
             4 -> {
                 // multiplayer on the same Wi-Fi or hotspot: one phone hosts, the others join (both need the same game)
-                hint(Net.status)
+                hint(Lan.status)
                 val me = android.os.Build.MODEL ?: "Player"
-                if (!Net.active) {
-                    button("HOST A GAME (this phone)") { Net.startHost(me); invalidate() }
-                    button(if (Net.searching) "STOP LOOKING" else "LOOK FOR GAMES ON THIS WI-FI") { Net.toggleSearch(me); invalidate() }
+                if (!Lan.active) {
+                    button("HOST A GAME (this phone)") { Lan.startHost(me); invalidate() }
+                    button(if (Lan.searching) "STOP LOOKING" else "LOOK FOR GAMES ON THIS WI-FI") { Lan.toggleSearch(me); invalidate() }
                     var shown = 0
-                    for (h in Net.hosts.values) {
+                    for (h in Lan.hosts.values) {
                         if (shown >= 2) break
                         shown++
                         val hip = h.ip
-                        button("JOIN: " + h.name) { Net.join(hip, me); invalidate() }
+                        button("JOIN: " + h.name) { Lan.join(hip, me); invalidate() }
                     }
                 } else {
-                    hint("Players in the game: " + Net.players() + (if (Net.isHost) "  (you are the host)" else "  (you are player " + Net.myId + ")"))
-                    button("LEAVE THE GAME") { Net.leave(); invalidate() }
+                    hint("Players in the game: " + Lan.players() + (if (Lan.isHost) "  (you are the host)" else "  (you are player " + Lan.myId + ")"))
+                    button("LEAVE THE GAME") { Lan.leave(); invalidate() }
                 }
             }
             else -> {

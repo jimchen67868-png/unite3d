@@ -186,19 +186,19 @@ class ScriptEngine(private val scene: Scene, private val log: (String) -> Unit) 
     }
 
     // ---- multiplayer on the same Wi-Fi: net.send(text), net.sendR(text) (must arrive), net.recv() = the messages "id|text" that came;
-    // and the fields net.active, net.isHost, net.id, net.seed, net.players (see Net.kt)
+    // and the fields net.active, net.isHost, net.id, net.seed, net.players (see Lan.kt)
     private val netTable = LuaTable()
     private val netSendFn = object : VarArgFunction() {
-        override fun invoke(args: Varargs): Varargs { Net.send(args.arg(1).tojstring()); return LuaValue.NONE }
+        override fun invoke(args: Varargs): Varargs { Lan.send(args.arg(1).tojstring()); return LuaValue.NONE }
     }
     private val netSendRFn = object : VarArgFunction() {
-        override fun invoke(args: Varargs): Varargs { Net.sendR(args.arg(1).tojstring()); return LuaValue.NONE }
+        override fun invoke(args: Varargs): Varargs { Lan.sendR(args.arg(1).tojstring()); return LuaValue.NONE }
     }
     private val netRecvFn = object : VarArgFunction() {
         override fun invoke(args: Varargs): Varargs {
             val t = LuaTable()
             var i = 0
-            for (m in Net.drain()) { i++; t.set(i, LuaValue.valueOf(m)) }
+            for (m in Lan.drain()) { i++; t.set(i, LuaValue.valueOf(m)) }
             return t
         }
     }
@@ -209,11 +209,11 @@ class ScriptEngine(private val scene: Scene, private val log: (String) -> Unit) 
             netTable.set("sendR", netSendRFn)
             netTable.set("recv", netRecvFn)
         }
-        netTable.set("active", LuaValue.valueOf(Net.active))
-        netTable.set("isHost", LuaValue.valueOf(Net.isHost))
-        netTable.set("id", LuaValue.valueOf(Net.myId))
-        netTable.set("seed", LuaValue.valueOf(Net.seed))
-        netTable.set("players", LuaValue.valueOf(Net.players()))
+        netTable.set("active", LuaValue.valueOf(Lan.active))
+        netTable.set("isHost", LuaValue.valueOf(Lan.isHost))
+        netTable.set("id", LuaValue.valueOf(Lan.myId))
+        netTable.set("seed", LuaValue.valueOf(Lan.seed))
+        netTable.set("players", LuaValue.valueOf(Lan.players()))
     }
 
     private val stopMusicFn = object : VarArgFunction() {
