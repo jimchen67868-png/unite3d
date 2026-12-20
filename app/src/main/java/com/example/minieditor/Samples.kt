@@ -1424,6 +1424,19 @@ function mpHandle(m)
   end
 end
 
+MP_PARTS = { "head", "helm", "torso", "pack", "armL", "armR", "legL", "legR", "shinL", "shinR", "gun", "g2", "g3", "g4", "g5", "g6", "g7",
+  "handL", "handR", "s1", "s2", "s3", "s4", "vest", "bootL", "bootR", "sg1", "sg2", "belt", "pouch", "eyeL", "eyeR", "goggles",
+  "sleeveL", "sleeveR", "hair", "body", "legs", "arms", "face", "neck", "shadow" }
+
+-- a computer soldier is an invisible body plus many visible parts: the parts must go too, or they stay in the air
+function mpRemoveParts(n)
+  if n == nil then return end
+  for i = 1, #MP_PARTS do
+    local o = find(n .. " " .. MP_PARTS[i])
+    if o ~= nil then destroy(o) end
+  end
+end
+
 function startMultiplayer()
   mpOn = true
   remotes = {}
@@ -1436,6 +1449,7 @@ function startMultiplayer()
   for k = 1, NBOTS do
     local e = bots[k]
     if e ~= nil then
+      mpRemoveParts(e.name)
       destroy(e)
       bots[k] = nil
     end
@@ -1481,6 +1495,7 @@ end
 
 function mpText()
   if not mpOn then return "" end
+  if mpSeen == 0 then return "   No other players yet" end
   local n = 0
   if not self.dead then n = 1 end
   for id, r in pairs(remotes) do
