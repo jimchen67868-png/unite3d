@@ -1437,6 +1437,22 @@ function mpRemoveParts(n)
   end
 end
 
+-- a place where a player fits: not inside a wall, a tree or a rock, and not under a roof (a closed house would trap him)
+function mpSpotFree(x, z, g)
+  if pointInWall == nil then return true end
+  local hs = { 0.3, 1.0, 1.8, 2.6, 3.5, 5, 7 }
+  for ox = -1, 1 do
+    for oz = -1, 1 do
+      local px, pz = x + ox * 0.9, z + oz * 0.9
+      for i = 1, #hs do
+        if pointInWall(px, g + hs[i], pz) then return false end
+        if i <= 3 and treeAt ~= nil and treeAt(px, g + hs[i], pz) then return false end
+      end
+    end
+  end
+  return true
+end
+
 function startMultiplayer()
   mpOn = true
   remotes = {}
@@ -1464,7 +1480,7 @@ function startMultiplayer()
     local x, z = zx + math.cos(a) * d, zz + math.sin(a) * d
     local g = groundHeight(x, z)
     local w = waterHeight(x, z)
-    if g ~= nil and (w == nil or g > w + 0.4) then
+    if g ~= nil and (w == nil or g > w + 0.4) and mpSpotFree(x, z, g) then
       self.x = x
       self.z = z
       self.y = g + 2
@@ -1473,7 +1489,7 @@ function startMultiplayer()
     end
   end
   math.randomseed(net.seed + math.floor((time or 0) * 1000) + net.id * 7)
-  log("MULTIPLAYER: you are player " .. net.id .. ". Players: " .. net.players .. ". The computer soldiers are out: only players fight.")
+  log("MULTIPLAYER: you are player " .. net.id .. ". Players: " .. net.players .. ". The computer soldiers are out: only players fight. You start at " .. math.floor(self.x) .. ", " .. math.floor(self.z))
 end
 
 function stopMultiplayer()
