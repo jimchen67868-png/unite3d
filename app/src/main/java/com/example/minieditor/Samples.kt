@@ -1574,7 +1574,7 @@ function mpCarState()
       local seat = self.seat or 1
       local nm = string.gsub(tostring(c.name), ",", " ")
       if seat ~= 1 then return "," .. nm .. "," .. seat end      -- a passenger: the vehicle is moved by its driver
-      return "," .. nm .. "," .. seat .. "," .. mpr2(c.x) .. "," .. mpr2(c.y) .. "," .. mpr2(c.z) .. "," .. mpr2(c.ry or 0) .. "," .. mpr2(c.rx or 0) .. "," .. mpr2(c.rz or 0) .. "," .. mpr2(c.wsteer or 0)
+      return "," .. nm .. "," .. seat .. "," .. mpr2(c.x) .. "," .. mpr2(c.y) .. "," .. mpr2(c.z) .. "," .. mpr2(c.ry or 0) .. "," .. mpr2(c.rx or 0) .. "," .. mpr2(c.rz or 0) .. "," .. mpr2(c.wsteer or 0) .. "," .. mpr2(c.aux1 or 0) .. "," .. mpr2(c.aux2 or 0) .. "," .. mpr2(c.aux3 or 0)
     end
   end
   return ",0"
@@ -1622,6 +1622,13 @@ function updateRemoteCars(dt)
       c.rx = mpAng(c.rx or 0, rc.rx, k)
       c.rz = mpAng(c.rz or 0, rc.rz, k)
       c.mpSteer = (c.mpSteer or 0) + ((rc.ws or 0) - (c.mpSteer or 0)) * k
+      if c.kind == "tank" then
+        c.mpA1 = mpAng(c.mpA1 or (rc.a1 or 0), rc.a1 or 0, k)      -- the turret turns the short way round
+      else
+        c.mpA1 = (c.mpA1 or 0) + ((rc.a1 or 0) - (c.mpA1 or 0)) * k
+      end
+      c.mpA2 = (c.mpA2 or 0) + ((rc.a2 or 0) - (c.mpA2 or 0)) * k
+      c.mpA3 = (c.mpA3 or 0) + ((rc.a3 or 0) - (c.mpA3 or 0)) * k
     end
   end
 end
@@ -1698,6 +1705,9 @@ function mpHandle(m)
         rc.rx = tonumber(f[19]) or rc.rx
         rc.rz = tonumber(f[20]) or rc.rz
         rc.ws = tonumber(f[21]) or 0
+        rc.a1 = tonumber(f[22]) or 0
+        rc.a2 = tonumber(f[23]) or 0
+        rc.a3 = tonumber(f[24]) or 0
         rc.last = time or 0
       end
     elseif r.veh ~= nil then
@@ -7600,9 +7610,18 @@ function update(dt)
   local pilot = pl ~= nil and pl.car == self.name and pl.seat == 1
   self.driven = pilot
   if self.mpOwner ~= nil and not self.driven then
-    -- another player drives this vehicle on his phone: the player script puts it where he says, here only the speed stays at nothing
+    -- another player flies this helicopter on his phone: the player script puts it where he says; here only the rotors spin
     heading = self.ry
     speed = 0
+    rotor = self.mpA1 or 0
+    spin = spin + rotor * 1500 * dt
+    local rr = math.rad(heading)
+    local cs, sn = math.cos(rr), math.sin(rr)
+    local pitch = math.rad(self.rx)
+    local cp, sp = math.cos(pitch), math.sin(pitch)
+    put(r1, 0, 2.45, -0.3, self.x, self.z, cs, sn, cp, sp, heading + spin, self.rx, 0)
+    put(r2, 0, 2.45, -0.3, self.x, self.z, cs, sn, cp, sp, heading + spin, self.rx, 0)
+    put(tailR, 0.2, 0.6, 4.5, self.x, self.z, cs, sn, cp, sp, heading, self.rx + spin * 1.3, 0)
     return
   end
   local fwd = 0
@@ -7697,6 +7716,7 @@ function update(dt)
   end
   -- the rotors
   spin = spin + rotor * 1500 * dt
+  self.aux1 = rotor      -- the other players read this to spin the rotor the same
   if rotor > 0.01 or math.abs(speed) > 0.01 or math.abs(vy) > 0.01 or not placed then
     placed = true
     local cs, sn = math.cos(r), math.sin(r)
@@ -7802,9 +7822,19 @@ function update(dt)
   local pilot = pl ~= nil and pl.car == self.name and pl.seat == 1
   self.driven = pilot
   if self.mpOwner ~= nil and not self.driven then
-    -- another player drives this vehicle on his phone: the player script puts it where he says, here only the speed stays at nothing
+    -- another player flies this plane on his phone: the player script puts it where he says; here only the propeller spins
     heading = self.ry
     speed = 0
+    pitch = self.rx
+    ps = self.mpA1 or 0
+    thr = self.mpA2 or 0
+    spin = (spin + ps * (900 + thr * 2200) * dt) % 360
+    local rr = math.rad(heading)
+    local cs, sn = math.cos(rr), math.sin(rr)
+    local pr = math.rad(pitch)
+    local cp, sp = math.cos(pr), math.sin(pr)
+    put(blade1, 0, 0, -4.05, self.x, self.z, cs, sn, cp, sp, heading, pitch, spin)
+    put(blade2, 0, 0, -4.05, self.x, self.z, cs, sn, cp, sp, heading, pitch, spin + 90)
     return
   end
   crashT = crashT - dt
@@ -7944,6 +7974,8 @@ function update(dt)
   ps = ps + (want - ps) * math.min(1, dt * 1.5)
   if ps < 0.02 and want == 0 then ps = 0 end
   spin = (spin + ps * (900 + thr * 2200) * dt) % 360
+  self.aux1 = ps
+  self.aux2 = thr
   if ps > 0.01 or air or speed > 0.01 or not placed then
     placed = true
     local cs, sn = math.cos(r), math.sin(r)
@@ -8066,9 +8098,33 @@ function update(dt)
   local driven = pl ~= nil and pl.car == self.name and pl.seat == 1
   self.driven = driven
   if self.mpOwner ~= nil and not self.driven then
-    -- another player drives this vehicle on his phone: the player script puts it where he says, here only the speed stays at nothing
+    -- another player drives this tank on his phone: the player script puts the hull where he says; here the turret and the cannon turn as his do
     heading = self.ry
     speed = 0
+    if turret ~= nil and barrel ~= nil then
+      tYaw = self.mpA1 or tYaw
+      bp = self.mpA2 or bp
+      local rr = math.rad(heading)
+      local cs, sn = math.cos(rr), math.sin(rr)
+      local pitch = math.rad(self.rx)
+      local cp, sp = math.cos(pitch), math.sin(pitch)
+      put(turret, 0, 0.75, 0.2, self.x, self.z, cs, sn, cp, sp, tYaw, 0, 0)
+      local ty = math.rad(tYaw)
+      local br = math.rad(bp)
+      local ax = -math.sin(ty) * math.cos(br)
+      local ay = math.sin(br)
+      local az = -math.cos(ty) * math.cos(br)
+      local back = (self.mpA3 or 0) * 0.5
+      local rx0 = turret.x - math.sin(ty) * 1.1 - ax * back
+      local ry0 = turret.y + 0.05 - ay * back
+      local rz0 = turret.z - math.cos(ty) * 1.1 - az * back
+      barrel.x = rx0 + ax * 1.8
+      barrel.y = ry0 + ay * 1.8
+      barrel.z = rz0 + az * 1.8
+      barrel.ry = tYaw
+      barrel.rx = bp
+      barrel.rz = 0
+    end
     return
   end
   crashT = crashT - dt
@@ -8245,6 +8301,9 @@ function update(dt)
     self.aimy = ay
     self.aimz = az
   end
+  self.aux1 = tYaw      -- the other players read these to turn the turret and the cannon the same
+  self.aux2 = bp
+  self.aux3 = self.recoil or 0
   placed = true
 end
 """
