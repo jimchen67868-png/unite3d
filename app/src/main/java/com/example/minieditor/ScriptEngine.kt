@@ -316,6 +316,32 @@ class ScriptEngine(private val scene: Scene, private val log: (String) -> Unit) 
         }
     }
 
+    /**
+     * attach(child, parent, lx, ly, lz) fastens the child to the parent at that spot (in the parent's own directions: right, up, back),
+     * so it moves, turns and tilts with the parent exactly (the other players sit in a vehicle like this). detach(child) lets it go.
+     */
+    private val attachFn = object : VarArgFunction() {
+        override fun invoke(args: Varargs): Varargs {
+            val c = tableOwner[args.arg(1).checktable()] ?: return LuaValue.NIL
+            val par = tableOwner[args.arg(2).checktable()] ?: return LuaValue.NIL
+            if (c === par) return LuaValue.NIL
+            val rel = FloatArray(16)
+            android.opengl.Matrix.setIdentityM(rel, 0)
+            android.opengl.Matrix.translateM(rel, 0, args.optdouble(3, 0.0).toFloat(), args.optdouble(4, 0.0).toFloat(), args.optdouble(5, 0.0).toFloat())
+            c.parentId = Rig.ensureUid(par)
+            c.rel = rel
+            return LuaValue.NIL
+        }
+    }
+
+    private val detachFn = object : OneArgFunction() {
+        override fun call(arg: LuaValue): LuaValue {
+            val c = tableOwner[arg.checktable()] ?: return LuaValue.NIL
+            Rig.detach(c)
+            return LuaValue.NIL
+        }
+    }
+
     /** groundHeight(x, z) = height of the terrain surface at that spot (0 if there is no terrain). */
     private val groundFn = object : VarArgFunction() {
         override fun invoke(args: Varargs): Varargs {
@@ -800,6 +826,8 @@ class ScriptEngine(private val scene: Scene, private val log: (String) -> Unit) 
                 g.set("findAll", findAllFn)
                 g.set("spawn", spawnFn)
                 g.set("cloneRig", cloneRigFn)
+                g.set("attach", attachFn)
+                g.set("detach", detachFn)
                 g.set("groundHeight", groundFn)
                 g.set("waterHeight", waterFn)
                 g.set("destroy", destroyFn)

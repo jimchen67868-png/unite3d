@@ -1285,14 +1285,13 @@ function updateRemoteRig(r, dt)
   local vc = nil
   if r.veh ~= nil and cars ~= nil then vc = cars[r.veh] end
   if vc ~= nil and r.alive then
-    -- he sits in a vehicle: at his seat, in the same sitting pose as you
+    -- he sits in a vehicle: fastened to his seat, so he moves with it exactly, in the same sitting pose as you
     local st = seatDef(vc, r.seat or 1)
-    local rr = math.rad(vc.ry)
-    R.x = vc.x + math.cos(rr) * st[1] + math.sin(rr) * st[2]
-    R.z = vc.z - math.sin(rr) * st[1] + math.cos(rr) * st[2]
-    R.y = vc.y + st[3]
-    if (r.aim or 0) == 1 then R.ry = r.ry else R.ry = vc.ry end
-    R.rx = 0
+    local sig = r.veh .. ":" .. (r.seat or 1)
+    if r.att ~= sig then
+      r.att = sig
+      attach(R, vc, st[1], st[3], st[2])
+    end
     local leg = vc.legSwing or 80
     local arm = 15
     if (r.seat or 1) == 1 then arm = 70 end
@@ -1308,6 +1307,12 @@ function updateRemoteRig(r, dt)
     end
     if pp.head ~= nil then pp.head.tilt = 0 end
     return
+  end
+  if r.att ~= nil then
+    -- he is not in a vehicle any more
+    r.att = nil
+    detach(R)
+    R.rx = 0
   end
   local moving = r.alive and r.speed > 0.6
   if moving then r.walk = r.walk + dt * math.min(12, 2 + r.speed * 1.4) end
@@ -1594,6 +1599,7 @@ function mpFreeCar(i, id)
   if cars ~= nil then c = cars[i] end
   if c ~= nil and (id == nil or c.mpOwner == id) then
     c.mpOwner = nil
+    c.mpT = nil
     c.speed = 0
     remoteCars[i] = nil
   elseif c == nil then
@@ -1609,27 +1615,9 @@ end
 -- a vehicle that another player drives moves here as it moves there
 function updateRemoteCars(dt)
   if cars == nil then return end
-  local k = math.min(1, dt * 12)
   for i, rc in pairs(remoteCars) do
     local c = cars[i]
-    if c == nil or (time or 0) - rc.last > 4 then
-      mpFreeCar(i)
-    else
-      c.x = c.x + (rc.x - c.x) * k
-      c.y = c.y + (rc.y - c.y) * k
-      c.z = c.z + (rc.z - c.z) * k
-      c.ry = mpAng(c.ry, rc.ry, k)
-      c.rx = mpAng(c.rx or 0, rc.rx, k)
-      c.rz = mpAng(c.rz or 0, rc.rz, k)
-      c.mpSteer = (c.mpSteer or 0) + ((rc.ws or 0) - (c.mpSteer or 0)) * k
-      if c.kind == "tank" then
-        c.mpA1 = mpAng(c.mpA1 or (rc.a1 or 0), rc.a1 or 0, k)      -- the turret turns the short way round
-      else
-        c.mpA1 = (c.mpA1 or 0) + ((rc.a1 or 0) - (c.mpA1 or 0)) * k
-      end
-      c.mpA2 = (c.mpA2 or 0) + ((rc.a2 or 0) - (c.mpA2 or 0)) * k
-      c.mpA3 = (c.mpA3 or 0) + ((rc.a3 or 0) - (c.mpA3 or 0)) * k
-    end
+    if c == nil or (time or 0) - rc.last > 4 then mpFreeCar(i) end
   end
 end
 
@@ -1693,14 +1681,25 @@ function mpHandle(m)
       r.seat = seat
       if seat == 1 and not (carObj == c and (self.seat or 1) == 1) then
         c.mpOwner = id
+        local now = time or 0
         local rc = remoteCars[vi]
         if rc == nil then
-          rc = { x = c.x, y = c.y, z = c.z, ry = c.ry, rx = c.rx or 0, rz = c.rz or 0 }
+          rc = { x = c.x, y = c.y, z = c.z, ry = c.ry, rx = c.rx or 0, rz = c.rz or 0, vx = 0, vy = 0, vz = 0, n = 0, last = now }
           remoteCars[vi] = rc
         end
-        rc.x = tonumber(f[15]) or rc.x
-        rc.y = tonumber(f[16]) or rc.y
-        rc.z = tonumber(f[17]) or rc.z
+        local nx = tonumber(f[15]) or rc.x
+        local ny = tonumber(f[16]) or rc.y
+        local nz = tonumber(f[17]) or rc.z
+        local dtp = now - rc.last
+        if dtp > 0.03 and dtp < 0.6 then
+          -- how fast it goes: the vehicle keeps moving between two messages
+          rc.vx = math.max(-60, math.min(60, (nx - rc.x) / dtp))
+          rc.vy = math.max(-60, math.min(60, (ny - rc.y) / dtp))
+          rc.vz = math.max(-60, math.min(60, (nz - rc.z) / dtp))
+        end
+        rc.x = nx
+        rc.y = ny
+        rc.z = nz
         rc.ry = tonumber(f[18]) or rc.ry
         rc.rx = tonumber(f[19]) or rc.rx
         rc.rz = tonumber(f[20]) or rc.rz
@@ -1708,7 +1707,9 @@ function mpHandle(m)
         rc.a1 = tonumber(f[22]) or 0
         rc.a2 = tonumber(f[23]) or 0
         rc.a3 = tonumber(f[24]) or 0
-        rc.last = time or 0
+        rc.n = rc.n + 1
+        rc.last = now
+        c.mpT = rc
       end
     elseif r.veh ~= nil then
       mpFreeCar(r.veh, id)
@@ -7038,11 +7039,61 @@ function landHit(pl, v)
   playSound("hit", 0.6, 0.6)      -- only a thud: a landing does no damage
 end
 
+-- another player drives this vehicle on his phone: it follows what he sends (mpT, put there by the player script)
+mpAge = 0
+mpN = -1
+
+function mpA(a, b, k)
+  local d = (b - a + 180) % 360 - 180
+  return a + d * k
+end
+
+function mpFollow(dt)
+  local t = self.mpT
+  if t == nil then return end
+  if t.n ~= mpN then
+    mpN = t.n
+    mpAge = 0
+  else
+    mpAge = mpAge + dt
+  end
+  local e = math.min(mpAge, 0.25)
+  local k = math.min(1, dt * 10)
+  self.x = self.x + (t.x + (t.vx or 0) * e - self.x) * k
+  self.y = self.y + (t.y + (t.vy or 0) * e - self.y) * k
+  self.z = self.z + (t.z + (t.vz or 0) * e - self.z) * k
+  self.ry = mpA(self.ry, t.ry, k)
+  self.rx = mpA(self.rx or 0, t.rx, k)
+  self.rz = mpA(self.rz or 0, t.rz, k)
+  self.mpSteer = (self.mpSteer or 0) + ((t.ws or 0) - (self.mpSteer or 0)) * k
+  if self.kind == "tank" then
+    self.mpA1 = mpA(self.mpA1 or (t.a1 or 0), t.a1 or 0, k)
+  else
+    self.mpA1 = (self.mpA1 or 0) + ((t.a1 or 0) - (self.mpA1 or 0)) * k
+  end
+  self.mpA2 = (self.mpA2 or 0) + ((t.a2 or 0) - (self.mpA2 or 0)) * k
+  self.mpA3 = (self.mpA3 or 0) + ((t.a3 or 0) - (self.mpA3 or 0)) * k
+end
+
+-- and you, if you sit in it, go along with the new place
+function mpCarry(pl)
+  if pl == nil or pl.car ~= self.name then return end
+  local st = SEATS[pl.seat or 1]
+  if st == nil then return end
+  local rr = math.rad(self.ry)
+  pl.x = self.x + math.cos(rr) * st[1] + math.sin(rr) * st[2]
+  pl.z = self.z - math.sin(rr) * st[1] + math.cos(rr) * st[2]
+  pl.y = self.y + (st[3] or 0.43)
+  pl.vy = 0
+end
+
 function update(dt)
   local pl = find("Player")
   local driven = pl ~= nil and pl.car == self.name and pl.seat == 1
   self.driven = driven
   if self.mpOwner ~= nil and not driven then
+    mpFollow(dt)
+    mpCarry(pl)
     -- another player drives this car on his phone: the player script puts the body where he says; here only the wheels and the steering wheel follow
     heading = self.ry
     speed = 0
@@ -7381,11 +7432,61 @@ function landHit(pl, v)
   playSound("hit", 0.6, 0.6)      -- only a thud: a landing does no damage
 end
 
+-- another player drives this vehicle on his phone: it follows what he sends (mpT, put there by the player script)
+mpAge = 0
+mpN = -1
+
+function mpA(a, b, k)
+  local d = (b - a + 180) % 360 - 180
+  return a + d * k
+end
+
+function mpFollow(dt)
+  local t = self.mpT
+  if t == nil then return end
+  if t.n ~= mpN then
+    mpN = t.n
+    mpAge = 0
+  else
+    mpAge = mpAge + dt
+  end
+  local e = math.min(mpAge, 0.25)
+  local k = math.min(1, dt * 10)
+  self.x = self.x + (t.x + (t.vx or 0) * e - self.x) * k
+  self.y = self.y + (t.y + (t.vy or 0) * e - self.y) * k
+  self.z = self.z + (t.z + (t.vz or 0) * e - self.z) * k
+  self.ry = mpA(self.ry, t.ry, k)
+  self.rx = mpA(self.rx or 0, t.rx, k)
+  self.rz = mpA(self.rz or 0, t.rz, k)
+  self.mpSteer = (self.mpSteer or 0) + ((t.ws or 0) - (self.mpSteer or 0)) * k
+  if self.kind == "tank" then
+    self.mpA1 = mpA(self.mpA1 or (t.a1 or 0), t.a1 or 0, k)
+  else
+    self.mpA1 = (self.mpA1 or 0) + ((t.a1 or 0) - (self.mpA1 or 0)) * k
+  end
+  self.mpA2 = (self.mpA2 or 0) + ((t.a2 or 0) - (self.mpA2 or 0)) * k
+  self.mpA3 = (self.mpA3 or 0) + ((t.a3 or 0) - (self.mpA3 or 0)) * k
+end
+
+-- and you, if you sit in it, go along with the new place
+function mpCarry(pl)
+  if pl == nil or pl.car ~= self.name then return end
+  local st = SEATS[pl.seat or 1]
+  if st == nil then return end
+  local rr = math.rad(self.ry)
+  pl.x = self.x + math.cos(rr) * st[1] + math.sin(rr) * st[2]
+  pl.z = self.z - math.sin(rr) * st[1] + math.cos(rr) * st[2]
+  pl.y = self.y + (st[3] or 0.43)
+  pl.vy = 0
+end
+
 function update(dt)
   local pl = find("Player")
   local driven = pl ~= nil and pl.car == self.name and pl.seat == 1
   self.driven = driven
   if self.mpOwner ~= nil and not driven then
+    mpFollow(dt)
+    mpCarry(pl)
     -- another player rides this bike on his phone: the player script puts the body where he says; here only the front wheel, the fork and the handlebar follow
     heading = self.ry
     speed = 0
@@ -7605,11 +7706,61 @@ function slide(pl, wx, wz, h, oldH)
   return nx, nz, false
 end
 
+-- another player drives this vehicle on his phone: it follows what he sends (mpT, put there by the player script)
+mpAge = 0
+mpN = -1
+
+function mpA(a, b, k)
+  local d = (b - a + 180) % 360 - 180
+  return a + d * k
+end
+
+function mpFollow(dt)
+  local t = self.mpT
+  if t == nil then return end
+  if t.n ~= mpN then
+    mpN = t.n
+    mpAge = 0
+  else
+    mpAge = mpAge + dt
+  end
+  local e = math.min(mpAge, 0.25)
+  local k = math.min(1, dt * 10)
+  self.x = self.x + (t.x + (t.vx or 0) * e - self.x) * k
+  self.y = self.y + (t.y + (t.vy or 0) * e - self.y) * k
+  self.z = self.z + (t.z + (t.vz or 0) * e - self.z) * k
+  self.ry = mpA(self.ry, t.ry, k)
+  self.rx = mpA(self.rx or 0, t.rx, k)
+  self.rz = mpA(self.rz or 0, t.rz, k)
+  self.mpSteer = (self.mpSteer or 0) + ((t.ws or 0) - (self.mpSteer or 0)) * k
+  if self.kind == "tank" then
+    self.mpA1 = mpA(self.mpA1 or (t.a1 or 0), t.a1 or 0, k)
+  else
+    self.mpA1 = (self.mpA1 or 0) + ((t.a1 or 0) - (self.mpA1 or 0)) * k
+  end
+  self.mpA2 = (self.mpA2 or 0) + ((t.a2 or 0) - (self.mpA2 or 0)) * k
+  self.mpA3 = (self.mpA3 or 0) + ((t.a3 or 0) - (self.mpA3 or 0)) * k
+end
+
+-- and you, if you sit in it, go along with the new place
+function mpCarry(pl)
+  if pl == nil or pl.car ~= self.name then return end
+  local st = SEATS[pl.seat or 1]
+  if st == nil then return end
+  local rr = math.rad(self.ry)
+  pl.x = self.x + math.cos(rr) * st[1] + math.sin(rr) * st[2]
+  pl.z = self.z - math.sin(rr) * st[1] + math.cos(rr) * st[2]
+  pl.y = self.y + (st[3] or 0.43)
+  pl.vy = 0
+end
+
 function update(dt)
   local pl = find("Player")
   local pilot = pl ~= nil and pl.car == self.name and pl.seat == 1
   self.driven = pilot
   if self.mpOwner ~= nil and not self.driven then
+    mpFollow(dt)
+    mpCarry(pl)
     -- another player flies this helicopter on his phone: the player script puts it where he says; here only the rotors spin
     heading = self.ry
     speed = 0
@@ -7817,11 +7968,61 @@ function slide(pl, wx, wz, h, oldH)
   return nx, nz, false
 end
 
+-- another player drives this vehicle on his phone: it follows what he sends (mpT, put there by the player script)
+mpAge = 0
+mpN = -1
+
+function mpA(a, b, k)
+  local d = (b - a + 180) % 360 - 180
+  return a + d * k
+end
+
+function mpFollow(dt)
+  local t = self.mpT
+  if t == nil then return end
+  if t.n ~= mpN then
+    mpN = t.n
+    mpAge = 0
+  else
+    mpAge = mpAge + dt
+  end
+  local e = math.min(mpAge, 0.25)
+  local k = math.min(1, dt * 10)
+  self.x = self.x + (t.x + (t.vx or 0) * e - self.x) * k
+  self.y = self.y + (t.y + (t.vy or 0) * e - self.y) * k
+  self.z = self.z + (t.z + (t.vz or 0) * e - self.z) * k
+  self.ry = mpA(self.ry, t.ry, k)
+  self.rx = mpA(self.rx or 0, t.rx, k)
+  self.rz = mpA(self.rz or 0, t.rz, k)
+  self.mpSteer = (self.mpSteer or 0) + ((t.ws or 0) - (self.mpSteer or 0)) * k
+  if self.kind == "tank" then
+    self.mpA1 = mpA(self.mpA1 or (t.a1 or 0), t.a1 or 0, k)
+  else
+    self.mpA1 = (self.mpA1 or 0) + ((t.a1 or 0) - (self.mpA1 or 0)) * k
+  end
+  self.mpA2 = (self.mpA2 or 0) + ((t.a2 or 0) - (self.mpA2 or 0)) * k
+  self.mpA3 = (self.mpA3 or 0) + ((t.a3 or 0) - (self.mpA3 or 0)) * k
+end
+
+-- and you, if you sit in it, go along with the new place
+function mpCarry(pl)
+  if pl == nil or pl.car ~= self.name then return end
+  local st = SEATS[pl.seat or 1]
+  if st == nil then return end
+  local rr = math.rad(self.ry)
+  pl.x = self.x + math.cos(rr) * st[1] + math.sin(rr) * st[2]
+  pl.z = self.z - math.sin(rr) * st[1] + math.cos(rr) * st[2]
+  pl.y = self.y + (st[3] or 0.43)
+  pl.vy = 0
+end
+
 function update(dt)
   local pl = find("Player")
   local pilot = pl ~= nil and pl.car == self.name and pl.seat == 1
   self.driven = pilot
   if self.mpOwner ~= nil and not self.driven then
+    mpFollow(dt)
+    mpCarry(pl)
     -- another player flies this plane on his phone: the player script puts it where he says; here only the propeller spins
     heading = self.ry
     speed = 0
@@ -8093,11 +8294,61 @@ function landHit(pl, v)
   playSound("hit", 0.6, 0.6)      -- only a thud: a landing does no damage
 end
 
+-- another player drives this vehicle on his phone: it follows what he sends (mpT, put there by the player script)
+mpAge = 0
+mpN = -1
+
+function mpA(a, b, k)
+  local d = (b - a + 180) % 360 - 180
+  return a + d * k
+end
+
+function mpFollow(dt)
+  local t = self.mpT
+  if t == nil then return end
+  if t.n ~= mpN then
+    mpN = t.n
+    mpAge = 0
+  else
+    mpAge = mpAge + dt
+  end
+  local e = math.min(mpAge, 0.25)
+  local k = math.min(1, dt * 10)
+  self.x = self.x + (t.x + (t.vx or 0) * e - self.x) * k
+  self.y = self.y + (t.y + (t.vy or 0) * e - self.y) * k
+  self.z = self.z + (t.z + (t.vz or 0) * e - self.z) * k
+  self.ry = mpA(self.ry, t.ry, k)
+  self.rx = mpA(self.rx or 0, t.rx, k)
+  self.rz = mpA(self.rz or 0, t.rz, k)
+  self.mpSteer = (self.mpSteer or 0) + ((t.ws or 0) - (self.mpSteer or 0)) * k
+  if self.kind == "tank" then
+    self.mpA1 = mpA(self.mpA1 or (t.a1 or 0), t.a1 or 0, k)
+  else
+    self.mpA1 = (self.mpA1 or 0) + ((t.a1 or 0) - (self.mpA1 or 0)) * k
+  end
+  self.mpA2 = (self.mpA2 or 0) + ((t.a2 or 0) - (self.mpA2 or 0)) * k
+  self.mpA3 = (self.mpA3 or 0) + ((t.a3 or 0) - (self.mpA3 or 0)) * k
+end
+
+-- and you, if you sit in it, go along with the new place
+function mpCarry(pl)
+  if pl == nil or pl.car ~= self.name then return end
+  local st = SEATS[pl.seat or 1]
+  if st == nil then return end
+  local rr = math.rad(self.ry)
+  pl.x = self.x + math.cos(rr) * st[1] + math.sin(rr) * st[2]
+  pl.z = self.z - math.sin(rr) * st[1] + math.cos(rr) * st[2]
+  pl.y = self.y + (st[3] or 0.43)
+  pl.vy = 0
+end
+
 function update(dt)
   local pl = find("Player")
   local driven = pl ~= nil and pl.car == self.name and pl.seat == 1
   self.driven = driven
   if self.mpOwner ~= nil and not self.driven then
+    mpFollow(dt)
+    mpCarry(pl)
     -- another player drives this tank on his phone: the player script puts the hull where he says; here the turret and the cannon turn as his do
     heading = self.ry
     speed = 0
@@ -8565,16 +8816,107 @@ function deepAt(x, z)
   return groundHeight(x, z) < w - 0.45
 end
 
+function wake(dt, on, nx, nz, fx, fz, w0)
+  -- a wake of foam behind the boat
+  foamT = foamT - dt
+  if on and foamT <= 0 then
+    foamT = 0.13
+    local ok, o = pcall(spawn, "sphere", nx - fx * 3.1, w0 + 0.08, nz - fz * 3.1)
+    if ok then
+      o.sx = 0.6
+      o.sy = 0.12
+      o.sz = 0.6
+      o.r = 0.95
+      o.g = 0.98
+      o.b = 1
+      o.opacity = 0.6
+      o.emit = 0.2
+      o.shadow = false
+      o.collider = 0
+      foam[#foam + 1] = { o = o, t = 0 }
+    end
+  end
+  for i = #foam, 1, -1 do
+    local f = foam[i]
+    f.t = f.t + dt
+    local s2 = 0.6 + f.t * 1.4
+    f.o.sx = s2
+    f.o.sz = s2
+    f.o.opacity = math.max(0, 0.6 * (1 - f.t / 1.6))
+    if f.t > 1.6 then
+      destroy(f.o)
+      table.remove(foam, i)
+    end
+  end
+end
+
+-- another player drives this vehicle on his phone: it follows what he sends (mpT, put there by the player script)
+mpAge = 0
+mpN = -1
+
+function mpA(a, b, k)
+  local d = (b - a + 180) % 360 - 180
+  return a + d * k
+end
+
+function mpFollow(dt)
+  local t = self.mpT
+  if t == nil then return end
+  if t.n ~= mpN then
+    mpN = t.n
+    mpAge = 0
+  else
+    mpAge = mpAge + dt
+  end
+  local e = math.min(mpAge, 0.25)
+  local k = math.min(1, dt * 10)
+  self.x = self.x + (t.x + (t.vx or 0) * e - self.x) * k
+  self.y = self.y + (t.y + (t.vy or 0) * e - self.y) * k
+  self.z = self.z + (t.z + (t.vz or 0) * e - self.z) * k
+  self.ry = mpA(self.ry, t.ry, k)
+  self.rx = mpA(self.rx or 0, t.rx, k)
+  self.rz = mpA(self.rz or 0, t.rz, k)
+  self.mpSteer = (self.mpSteer or 0) + ((t.ws or 0) - (self.mpSteer or 0)) * k
+  if self.kind == "tank" then
+    self.mpA1 = mpA(self.mpA1 or (t.a1 or 0), t.a1 or 0, k)
+  else
+    self.mpA1 = (self.mpA1 or 0) + ((t.a1 or 0) - (self.mpA1 or 0)) * k
+  end
+  self.mpA2 = (self.mpA2 or 0) + ((t.a2 or 0) - (self.mpA2 or 0)) * k
+  self.mpA3 = (self.mpA3 or 0) + ((t.a3 or 0) - (self.mpA3 or 0)) * k
+end
+
+-- and you, if you sit in it, go along with the new place
+function mpCarry(pl)
+  if pl == nil or pl.car ~= self.name then return end
+  local st = SEATS[pl.seat or 1]
+  if st == nil then return end
+  local rr = math.rad(self.ry)
+  pl.x = self.x + math.cos(rr) * st[1] + math.sin(rr) * st[2]
+  pl.z = self.z - math.sin(rr) * st[1] + math.cos(rr) * st[2]
+  pl.y = self.y + (st[3] or 0.43)
+  pl.vy = 0
+end
+
 function update(dt)
   local pl = find("Player")
   local driven = pl ~= nil and pl.car == self.name and pl.seat == 1
   self.driven = driven
   if self.mpOwner ~= nil and not self.driven then
-    -- another player drives this vehicle on his phone: the player script puts it where he says, here only the speed stays at nothing
+    mpFollow(dt)
+    mpCarry(pl)
+    -- another player drives this boat on his phone: the player script puts it where he says (with the bobbing and the tilt); here only the wake of foam follows
     heading = self.ry
     speed = 0
+    local dx, dz = self.x - (rLastX or self.x), self.z - (rLastZ or self.z)
+    rLastX, rLastZ = self.x, self.z
+    rSpeed = (rSpeed or 0) + (math.sqrt(dx * dx + dz * dz) / math.max(dt, 0.001) - (rSpeed or 0)) * math.min(1, dt * 5)
+    local rr = math.rad(heading)
+    local wy = waterHeight(self.x, self.z) or self.y
+    wake(dt, rSpeed > 2, self.x, self.z, -math.sin(rr), -math.cos(rr), wy)
     return
   end
+  rLastX = nil
   bobT = bobT + dt
   crashT = crashT - dt
   local throttle = 0
@@ -8648,37 +8990,7 @@ function update(dt)
     pl.y = self.y + st[3]
     pl.vy = 0
   end
-  -- a wake of foam behind the boat you drive
-  foamT = foamT - dt
-  if driven and speed > 2 and foamT <= 0 then
-    foamT = 0.13
-    local ok, o = pcall(spawn, "sphere", nx - fx * 3.1, w0 + 0.08, nz - fz * 3.1)
-    if ok then
-      o.sx = 0.6
-      o.sy = 0.12
-      o.sz = 0.6
-      o.r = 0.95
-      o.g = 0.98
-      o.b = 1
-      o.opacity = 0.6
-      o.emit = 0.2
-      o.shadow = false
-      o.collider = 0
-      foam[#foam + 1] = { o = o, t = 0 }
-    end
-  end
-  for i = #foam, 1, -1 do
-    local f = foam[i]
-    f.t = f.t + dt
-    local s2 = 0.6 + f.t * 1.4
-    f.o.sx = s2
-    f.o.sz = s2
-    f.o.opacity = math.max(0, 0.6 * (1 - f.t / 1.6))
-    if f.t > 1.6 then
-      destroy(f.o)
-      table.remove(foam, i)
-    end
-  end
+  wake(dt, driven and speed > 2, nx, nz, fx, fz, w0)
 end
 """
 
