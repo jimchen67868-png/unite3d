@@ -19,6 +19,10 @@ import java.util.concurrent.TimeUnit
  *
  * Packets: H|name (a host says: here I am) / J|name (join) / W|id|seed|count|hostname (welcome) / M|id|text (a message) /
  * K|id (still here) / S|count (number of players) / Q|id (leaving).
+ *
+ * Internet play: the same packets go through a relay server (relay-server/server.js, a WebSocket server) instead of UDP. The host and the
+ * players connect to the server with a room code; the server passes each text on (players -> host, host -> one player). Every player of the
+ * host gets a number by the server (it stands in the packet's port), so the rest of this file works the same.
  */
 object Lan {
     const val PORT = 47321
@@ -51,6 +55,16 @@ object Lan {
     private var lastKeep = 0L
     private val local = HashSet<String>()
     private val sender = Executors.newSingleThreadScheduledExecutor()
+
+    // internet play (through the relay server)
+    @Volatile private var relayMode = false
+    /** connecting to the relay server (the first time the free server needs up to a minute to wake up) */
+    @Volatile var connecting = false
+    @Volatile private var gen = 0
+    @Volatile private var relay: WebSock? = null
+    @Volatile private var outq = java.util.concurrent.LinkedBlockingQueue<String>()
+    private val dummyAddr: InetAddress = InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))
+    private var lastPing = 0L
 
     /** How many players are in the game (the host counts too). */
     fun players(): Int = if (isHost) 1 + peers.size else playerCount
@@ -97,7 +111,8 @@ object Lan {
 
     /** Looks for games on this Wi-Fi (the hosts shout every second). */
     fun toggleSearch(name: String) {
-        if (active) return
+        if (active || connecting) return
+        if (relayMode) leave()
         if (searching) {
             searching = false
             close()
@@ -118,7 +133,8 @@ object Lan {
 
     /** Joins the game of the host at [ip]. */
     fun join(ip: String, name: String) {
-        if (active || joining) return
+        if (active || joining || connecting) return
+        if (relayMode) leave()
         myName = name
         try {
             if (sock == null || sock?.isClosed == true) open()
@@ -142,6 +158,15 @@ object Lan {
             if (isHost) { for (p in peers.values) sendTo(p.addr, p.port, "Q|1") }
             else hostAddr?.let { sendTo(it, PORT, "Q|" + myId) }
         }
+        gen++
+        connecting = false
+        val ws = relay
+        if (ws != null) {
+            relay = null
+            sender.schedule(Runnable { ws.close() }, 400L, TimeUnit.MILLISECONDS)      // the Q packet above goes out first
+        }
+        relayMode = false
+        outq = java.util.concurrent.LinkedBlockingQueue()
         active = false
         isHost = false
         searching = false
@@ -183,6 +208,12 @@ object Lan {
 
     // ---------------------------------------------------------------- the packets
     private fun sendTo(addr: InetAddress, port: Int, text: String) {
+        if (relayMode) {
+            val q = outq
+            if (q.size > 400) q.clear()
+            q.add("T|" + (if (isHost) port else 0) + "|" + text)
+            return
+        }
         val s = sock ?: return
         try {
             val b = text.toByteArray(Charsets.UTF_8)
@@ -233,7 +264,7 @@ object Lan {
         if (isHost && active) {
             if (now - lastBeacon > 1000) {
                 lastBeacon = now
-                broadcast("H|" + myName)
+                if (!relayMode) broadcast("H|" + myName)
                 for (p in peers.values) sendTo(p.addr, p.port, "S|" + players())
             }
             for (p in peers.values) {
@@ -279,7 +310,7 @@ object Lan {
 
     private fun handle(text: String, addr: InetAddress, port: Int) {
         val ip = addr.hostAddress ?: return
-        if (local.contains(ip) && !text.startsWith("M|")) return      // our own shout
+        if (!relayMode && local.contains(ip) && !text.startsWith("M|")) return      // our own shout
         val p = text.split("|", limit = 4)
         when (p[0]) {
             "H" -> if (searching && p.size >= 2) hosts[ip] = Host(ip, p[1], System.currentTimeMillis())
@@ -334,6 +365,337 @@ object Lan {
                     status = "The host ended the game"
                     inbox.add("1|__lost")
                 }
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- internet play
+    private fun fixUrl(url: String): String? {
+        var u = url.trim()
+        if (u.isEmpty()) return null
+        if (u.startsWith("https://")) u = "wss://" + u.substring(8)
+        else if (u.startsWith("http://")) u = "ws://" + u.substring(7)
+        else if (!u.contains("://")) u = "wss://" + u
+        return u
+    }
+
+    private fun fixCode(code: String): String? {
+        val c = code.trim().uppercase()
+        return if (Regex("^[A-Z0-9]{3,12}$").matches(c)) c else null
+    }
+
+    /** This phone hosts a game on the internet: friends join with the same server address and room code. */
+    fun startHostOnline(name: String, url: String, code: String) {
+        leave()
+        val u = fixUrl(url)
+        val c = fixCode(code)
+        if (u == null) { status = "Set the server address first"; return }
+        if (c == null) { status = "Set a room code first (3 to 12 letters or numbers)"; return }
+        myName = name
+        relayMode = true
+        connecting = true
+        val g = ++gen
+        status = "Connecting to the server (the first time it can take a minute)..."
+        val ws = WebSock()
+        relay = ws
+        val q = java.util.concurrent.LinkedBlockingQueue<String>()
+        outq = q
+        Thread({
+            try {
+                ws.connect(u)
+                ws.send("HOST|" + c)
+                val reply = waitReply(ws, g)
+                if (gen != g) { ws.close(); return@Thread }
+                if (reply != "OK") { failConnect(g, ws, reply); return@Thread }
+                peers.clear()
+                nextId = 2
+                myId = 1
+                isHost = true
+                seed = java.util.Random().nextInt(1000000)
+                playerCount = 1
+                lastBeacon = 0L
+                lastKeep = 0L
+                lastPing = 0L
+                active = true
+                connecting = false
+                status = "Hosting on the internet. Room code: " + c
+                startWriter(ws, q, g)
+                relayLoop(ws, g)
+            } catch (e: Exception) {
+                failConnect(g, ws, "Server: " + (e.message ?: e.javaClass.simpleName))
+            }
+        }, "net-online").apply { isDaemon = true }.start()
+    }
+
+    /** Joins a game on the internet (same server address and room code as the host). */
+    fun joinOnline(name: String, url: String, code: String) {
+        if (active || joining || connecting) return
+        leave()
+        val u = fixUrl(url)
+        val c = fixCode(code)
+        if (u == null) { status = "Set the server address first"; return }
+        if (c == null) { status = "Set the room code of the host first"; return }
+        myName = name
+        relayMode = true
+        connecting = true
+        val g = ++gen
+        status = "Connecting to the server (the first time it can take a minute)..."
+        val ws = WebSock()
+        relay = ws
+        val q = java.util.concurrent.LinkedBlockingQueue<String>()
+        outq = q
+        Thread({
+            try {
+                ws.connect(u)
+                ws.send("JOIN|" + c)
+                val reply = waitReply(ws, g)
+                if (gen != g) { ws.close(); return@Thread }
+                if (reply != "OK") { failConnect(g, ws, reply); return@Thread }
+                isHost = false
+                hostAddr = dummyAddr
+                lastFromHost = System.currentTimeMillis()
+                lastKeep = 0L
+                lastPing = 0L
+                connecting = false
+                joining = true
+                status = "Joining room " + c + "..."
+                startWriter(ws, q, g)
+                for (i in 0..8) sender.schedule(Runnable { if (joining && !active && gen == g) sendTo(dummyAddr, PORT, "J|" + myName) }, i * 600L, TimeUnit.MILLISECONDS)
+                sender.schedule(Runnable {
+                    if (joining && !active && gen == g) { joining = false; status = "The host did not answer"; failConnect(g, ws, "The host did not answer") }
+                }, 8000L, TimeUnit.MILLISECONDS)
+                relayLoop(ws, g)
+            } catch (e: Exception) {
+                failConnect(g, ws, "Server: " + (e.message ?: e.javaClass.simpleName))
+            }
+        }, "net-online").apply { isDaemon = true }.start()
+    }
+
+    private fun waitReply(ws: WebSock, g: Int): String {
+        val end = System.currentTimeMillis() + 20000L
+        while (System.currentTimeMillis() < end && gen == g) {
+            val m = ws.read() ?: continue
+            if (m == "OK") return "OK"
+            if (m.startsWith("ERR|")) return m.substring(4)
+        }
+        return "The server did not answer"
+    }
+
+    private fun failConnect(g: Int, ws: WebSock, text: String) {
+        ws.close()
+        if (gen != g) return
+        connecting = false
+        joining = false
+        relayMode = false
+        relay = null
+        active = false
+        status = text
+    }
+
+    /** A thread that sends the queued texts to the server (so the game never waits for the network). */
+    private fun startWriter(ws: WebSock, q: java.util.concurrent.LinkedBlockingQueue<String>, g: Int) {
+        Thread({
+            while (ws.alive) {
+                val t = (try { q.poll(500L, TimeUnit.MILLISECONDS) } catch (e: Exception) { null }) ?: continue
+                try { ws.send(t) } catch (e: Exception) { relayDown(g, e.message); break }
+            }
+        }, "net-out").apply { isDaemon = true }.start()
+    }
+
+    private fun relayLoop(ws: WebSock, g: Int) {
+        while (gen == g && ws.alive) {
+            try {
+                val m = ws.read()
+                if (m != null) onRelayFrame(m)
+            } catch (e: Exception) {
+                relayDown(g, e.message)
+                break
+            }
+            try { tick() } catch (e: Exception) { }
+            val now = System.currentTimeMillis()
+            if (now - lastPing > 15000L) { lastPing = now; outq.add("P") }
+        }
+    }
+
+    private fun relayDown(g: Int, why: String?) {
+        if (gen != g) return
+        val was = active
+        relay?.close()
+        relayMode = false
+        if (was || joining) {
+            active = false
+            joining = false
+            status = "Lost the connection to the server"
+            inbox.add("0|__lost")
+        }
+    }
+
+    private fun onRelayFrame(m: String) {
+        if (m == "GONE") {
+            if (active && !isHost) {
+                relayMode = false
+                relay?.close()
+                active = false
+                status = "The host ended the game"
+                inbox.add("1|__lost")
+            }
+            return
+        }
+        if (m.startsWith("L|")) {
+            // a player's connection to the server closed
+            val cid = m.substring(2).toIntOrNull() ?: return
+            if (isHost) {
+                val peer = peers.values.firstOrNull { it.port == cid }
+                if (peer != null && peers.remove(peer.id) != null) { inbox.add(peer.id.toString() + "|__left"); relay(peer.id, "__left") }
+            }
+            return
+        }
+        if (m.startsWith("F|")) {
+            val i = m.indexOf('|', 2)
+            if (i < 0) return
+            val cid = m.substring(2, i).toIntOrNull() ?: return
+            handle(m.substring(i + 1), dummyAddr, if (isHost) cid else PORT)
+        }
+    }
+
+    /** A very small WebSocket client (no libraries): connect, send and read text messages. */
+    private class WebSock {
+        @Volatile private var raw: java.net.Socket? = null
+        @Volatile private var sk: java.net.Socket? = null
+        private var inp: java.io.InputStream? = null
+        private var out: java.io.OutputStream? = null
+        private val wlock = Any()
+        private val rnd = java.security.SecureRandom()
+        private var frag: java.io.ByteArrayOutputStream? = null
+        @Volatile var alive = false
+
+        fun connect(url: String) {
+            val u = java.net.URI(url)
+            val secure = u.scheme == "wss" || u.scheme == "https"
+            val host = u.host ?: throw java.io.IOException("Bad server address")
+            val port = if (u.port > 0) u.port else if (secure) 443 else 80
+            val r = java.net.Socket()
+            raw = r
+            r.connect(InetSocketAddress(host, port), 15000)
+            r.tcpNoDelay = true
+            r.soTimeout = 90000
+            val s: java.net.Socket
+            if (secure) {
+                val ss = (javax.net.ssl.SSLSocketFactory.getDefault() as javax.net.ssl.SSLSocketFactory).createSocket(r, host, port, true) as javax.net.ssl.SSLSocket
+                ss.soTimeout = 90000
+                sk = ss
+                ss.startHandshake()
+                if (!javax.net.ssl.HttpsURLConnection.getDefaultHostnameVerifier().verify(host, ss.session)) throw java.io.IOException("The certificate is not for " + host)
+                s = ss
+            } else {
+                s = r
+            }
+            sk = s
+            inp = s.getInputStream()
+            out = s.getOutputStream()
+            val kb = ByteArray(16)
+            rnd.nextBytes(kb)
+            val key = android.util.Base64.encodeToString(kb, android.util.Base64.NO_WRAP)
+            var path = u.rawPath ?: ""
+            if (path.isEmpty()) path = "/"
+            if (u.rawQuery != null) path += "?" + u.rawQuery
+            val req = "GET " + path + " HTTP/1.1\r\nHost: " + host + "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" +
+                "Sec-WebSocket-Key: " + key + "\r\nSec-WebSocket-Version: 13\r\n\r\n"
+            out!!.write(req.toByteArray(Charsets.US_ASCII))
+            out!!.flush()
+            val head = StringBuilder()
+            while (!head.endsWith("\r\n\r\n")) {
+                val b = inp!!.read()
+                if (b < 0) throw java.io.IOException("The server closed the connection")
+                head.append(b.toChar())
+                if (head.length > 8192) throw java.io.IOException("Bad answer from the server")
+            }
+            if (!head.startsWith("HTTP/1.1 101") && !head.startsWith("HTTP/1.0 101")) {
+                throw java.io.IOException("This address is not the relay server (" + head.lineSequence().first() + ")")
+            }
+            s.soTimeout = 250
+            alive = true
+        }
+
+        fun close() {
+            alive = false
+            try { sk?.close() } catch (e: Exception) { }
+            try { raw?.close() } catch (e: Exception) { }
+        }
+
+        private fun rb(): Int {
+            val b = inp!!.read()
+            if (b < 0) throw java.io.IOException("The server closed the connection")
+            return b
+        }
+
+        /** One text message, or null when nothing came in a moment. Throws when the connection is gone. */
+        fun read(): String? {
+            val s = sk ?: throw java.io.IOException("closed")
+            while (true) {
+                val b0 = try { inp!!.read() } catch (e: java.net.SocketTimeoutException) { return null }
+                if (b0 < 0) throw java.io.IOException("The server closed the connection")
+                val op = b0 and 0x0F
+                val fin = (b0 and 0x80) != 0
+                var payload = ByteArray(0)
+                s.soTimeout = 15000
+                try {
+                    val b1 = rb()
+                    var len = (b1 and 0x7F).toLong()
+                    if (len == 126L) len = ((rb() shl 8) or rb()).toLong()
+                    else if (len == 127L) { len = 0L; for (i in 0 until 8) len = (len shl 8) or rb().toLong() }
+                    if (len > 1000000L) throw java.io.IOException("Message too big")
+                    val mask = if ((b1 and 0x80) != 0) ByteArray(4) { rb().toByte() } else null
+                    payload = ByteArray(len.toInt())
+                    var got = 0
+                    while (got < payload.size) {
+                        val n = inp!!.read(payload, got, payload.size - got)
+                        if (n < 0) throw java.io.IOException("The server closed the connection")
+                        got += n
+                    }
+                    if (mask != null) for (i in payload.indices) payload[i] = (payload[i].toInt() xor mask[i and 3].toInt()).toByte()
+                } finally {
+                    s.soTimeout = 250
+                }
+                when (op) {
+                    8 -> { alive = false; throw java.io.IOException("The server closed the connection") }
+                    9 -> writeFrame(10, payload)
+                    10 -> { }
+                    else -> {
+                        if (op != 0 || frag == null) frag = java.io.ByteArrayOutputStream()
+                        frag!!.write(payload)
+                        if (fin) {
+                            val text = String(frag!!.toByteArray(), Charsets.UTF_8)
+                            frag = null
+                            return text
+                        }
+                    }
+                }
+            }
+        }
+
+        fun send(text: String) = writeFrame(1, text.toByteArray(Charsets.UTF_8))
+
+        private fun writeFrame(op: Int, p: ByteArray) {
+            val o = out ?: return
+            synchronized(wlock) {
+                val h = java.io.ByteArrayOutputStream()
+                h.write(0x80 or op)
+                if (p.size < 126) {
+                    h.write(0x80 or p.size)
+                } else if (p.size < 65536) {
+                    h.write(0x80 or 126)
+                    h.write(p.size shr 8)
+                    h.write(p.size and 0xFF)
+                } else {
+                    throw java.io.IOException("Message too big")
+                }
+                val m = ByteArray(4)
+                rnd.nextBytes(m)
+                h.write(m)
+                for (i in p.indices) h.write(p[i].toInt() xor m[i and 3].toInt())
+                o.write(h.toByteArray())
+                o.flush()
             }
         }
     }

@@ -51,6 +51,26 @@ class SettingsView(ctx: Context) : View(ctx) {
         val h: Float get() = when (kind) { 0 -> 19f; 1 -> 15f; 2 -> 24f; 3 -> 14f; else -> 9f }
     }
 
+    /** a small box to type a text (the server address, the room code) */
+    private fun ask(title: String, cur: String, done: (String) -> Unit) {
+        try {
+            val et = android.widget.EditText(context)
+            et.setText(cur)
+            et.setSingleLine(true)
+            et.inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            et.setSelection(et.text.length)
+            android.app.AlertDialog.Builder(context).setTitle(title).setView(et)
+                .setPositiveButton("OK") { _, _ ->
+                    done(et.text.toString().trim())
+                    GameSettings.save(context)
+                    invalidate()
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+        } catch (e: Exception) {
+        }
+    }
+
     private fun items(): List<Item> {
         val l = ArrayList<Item>()
         var y = 33f
@@ -85,18 +105,36 @@ class SettingsView(ctx: Context) : View(ctx) {
                 hint("Less shadow and a shorter view distance = more fps.")
             }
             4 -> {
-                // multiplayer on the same Wi-Fi or hotspot: one phone hosts, the others join (both need the same game)
+                // multiplayer: on the same Wi-Fi or hotspot, or on the internet through the relay server (both need the same game)
                 hint(Lan.status)
                 val me = android.os.Build.MODEL ?: "Player"
-                if (!Lan.active) {
-                    button("HOST A GAME (this phone)") { Lan.startHost(me); invalidate() }
-                    button(if (Lan.searching) "STOP LOOKING" else "LOOK FOR GAMES ON THIS WI-FI") { Lan.toggleSearch(me); invalidate() }
-                    var shown = 0
-                    for (h in Lan.hosts.values) {
-                        if (shown >= 2) break
-                        shown++
-                        val hip = h.ip
-                        button("JOIN: " + h.name) { Lan.join(hip, me); invalidate() }
+                if (Lan.connecting) {
+                    button("CANCEL") { Lan.leave(); invalidate() }
+                } else if (!Lan.active) {
+                    button(if (GameSettings.onlineMode == 0) "MODE: SAME WI-FI  (tap: INTERNET)" else "MODE: INTERNET  (tap: SAME WI-FI)") {
+                        GameSettings.onlineMode = 1 - GameSettings.onlineMode
+                        GameSettings.save(context)
+                        invalidate()
+                    }
+                    if (GameSettings.onlineMode == 0) {
+                        button("HOST A GAME (this phone)") { Lan.startHost(me); invalidate() }
+                        button(if (Lan.searching) "STOP LOOKING" else "LOOK FOR GAMES ON THIS WI-FI") { Lan.toggleSearch(me); invalidate() }
+                        var shown = 0
+                        for (h in Lan.hosts.values) {
+                            if (shown >= 2) break
+                            shown++
+                            val hip = h.ip
+                            button("JOIN: " + h.name) { Lan.join(hip, me); invalidate() }
+                        }
+                    } else {
+                        button("SERVER: " + (if (GameSettings.serverUrl.isEmpty()) "(tap to set)" else GameSettings.serverUrl.take(24))) {
+                            ask("Server address (for example my-relay.onrender.com)", GameSettings.serverUrl) { GameSettings.serverUrl = it }
+                        }
+                        button("ROOM CODE: " + (if (GameSettings.roomCode.isEmpty()) "(tap to set)" else GameSettings.roomCode.take(12))) {
+                            ask("Room code (3 to 12 letters or numbers; the host and the friends use the same)", GameSettings.roomCode) { GameSettings.roomCode = it.uppercase() }
+                        }
+                        button("HOST ON THE INTERNET") { Lan.startHostOnline(me, GameSettings.serverUrl, GameSettings.roomCode); invalidate() }
+                        button("JOIN ON THE INTERNET") { Lan.joinOnline(me, GameSettings.serverUrl, GameSettings.roomCode); invalidate() }
                     }
                 } else {
                     hint("Players in the game: " + Lan.players() + (if (Lan.isHost) "  (you are the host)" else "  (you are player " + Lan.myId + ")"))

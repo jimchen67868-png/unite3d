@@ -20,6 +20,10 @@ object GameSettings {
     @Volatile var btnOpacity = 1f
     /** the screen is in "move the buttons" mode: every button shows (also the ones the game hides) */
     @Volatile var layoutMode = false
+    /** internet play: the address of the relay server, the room code, and the ONLINE tab's mode (0 = same Wi-Fi, 1 = internet) */
+    @Volatile var serverUrl = ""
+    @Volatile var roomCode = ""
+    @Volatile var onlineMode = 0
     /** the settings screen is open: the game stands still */
     @Volatile var paused = false
 
@@ -47,6 +51,9 @@ object GameSettings {
         viewLevel = sp.getInt("viewLevel", 2).coerceIn(0, 3)
         btnScale = sp.getFloat("btnScale", 1f)
         btnOpacity = sp.getFloat("btnOpacity", 1f)
+        serverUrl = sp.getString("serverUrl", "") ?: ""
+        roomCode = sp.getString("roomCode", "") ?: ""
+        onlineMode = sp.getInt("onlineMode", 0).coerceIn(0, 1)
         layout.clear()
         val text = sp.getString("layout", "") ?: ""
         for (part in text.split(";")) {
@@ -71,6 +78,7 @@ object GameSettings {
             .putBoolean("shadows", shadows).putInt("viewLevel", viewLevel)
             .putFloat("btnScale", btnScale).putFloat("btnOpacity", btnOpacity)
             .putString("layout", sb.toString())
+            .putString("serverUrl", serverUrl).putString("roomCode", roomCode).putInt("onlineMode", onlineMode)
             .apply()
     }
 }

@@ -1,0 +1,9 @@
+{
+  "name": "mini-editor-relay",
+  "version": "1.0.0",
+  "description": "Relay server for Mini 3D Editor internet multiplayer",
+  "main": "server.js",
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=18" },
+  "dependencies": { "ws": "^8.18.0" }
+}
