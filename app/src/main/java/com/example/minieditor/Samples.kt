@@ -1228,8 +1228,58 @@ function setSw(pp, nm, v)
 end
 
 -- the soldier model of another player: the same walking, crouching, lying and falling poses as your own body
+-- the gun in his hands and his armor, whenever they change
+function applyRemoteLook(r)
+  local pp = r.pp
+  local key = MP_WKEYS[r.w or 0]
+  local sig = (r.w or 0) .. "," .. (r.hl or 0) .. "," .. (r.vl or 0)
+  if r.look == sig then return end
+  r.look = sig
+  for _, nm in ipairs({ "gun", "g2", "g3", "g4", "g5", "g6", "g7", "s1", "s2", "s3", "s4" }) do
+    if pp[nm] ~= nil then pp[nm].opacity = 0 end
+  end
+  if key ~= nil then
+    local short = SHORTLEN[key]
+    if short ~= nil then
+      if pp.s1 ~= nil then
+        pp.s1.opacity = 1
+        pp.s1.sz = short
+      end
+    elseif pp.gun ~= nil then
+      pp.gun.opacity = 1
+    end
+    local show = GUNSHOW[key]
+    if show ~= nil then
+      for nm, v in pairs(show) do
+        if pp[nm] ~= nil then pp[nm].opacity = 1 end
+      end
+    end
+  end
+  if pp.helm ~= nil then
+    pp.helm.opacity = 0
+    if (r.hl or 0) > 0 then
+      local c = ARMCOL[r.hl]
+      pp.helm.opacity = 1
+      pp.helm.r = c[1]
+      pp.helm.g = c[2]
+      pp.helm.b = c[3]
+    end
+  end
+  if pp.vest ~= nil then
+    pp.vest.opacity = 0
+    if (r.vl or 0) > 0 then
+      local c = ARMCOL[r.vl]
+      pp.vest.opacity = 1
+      pp.vest.r = c[1]
+      pp.vest.g = c[2]
+      pp.vest.b = c[3]
+    end
+  end
+end
+
 function updateRemoteRig(r, dt)
   local R, pp = r.root, r.pp
+  applyRemoteLook(r)
   local moving = r.alive and r.speed > 0.6
   if moving then r.walk = r.walk + dt * math.min(12, 2 + r.speed * 1.4) end
   local s = math.sin(r.walk)
@@ -1250,6 +1300,13 @@ function updateRemoteRig(r, dt)
     local shL, shR = -a * 0.9 * math.max(0, 0.35 - s), -a * 0.9 * math.max(0, 0.35 + s)
     local arm = 66
     local armD = a * 0.12 * s
+    if (r.w or 0) == 0 then
+      arm = 14
+      armD = a * 0.6 * s
+    elseif (r.aim or 0) == 1 then
+      arm = 88
+      armD = 0
+    end
     if r.stance == 1 then
       local st = 0
       if moving then st = 6 * s end
@@ -1449,11 +1506,34 @@ function takeNetHit(dmg, zn, fromId)
   lastHitBy = fromId
 end
 
+MP_WKEYS = { "rifle", "smg", "pistol", "shotgun", "sniper", "rocket", "akm", "sks", "uzi", "lmg", "s686" }
+
+-- what the others must see on you: the gun in your hands (a number), your helmet and vest level, and whether you aim
+function mpLook()
+  local w = 0
+  if slots ~= nil and cur ~= nil and not unarmed then
+    local k = slots[cur]
+    for i = 1, #MP_WKEYS do
+      if MP_WKEYS[i] == k then w = i end
+    end
+  end
+  local hl, vl = 0, 0
+  if arm ~= nil then
+    local h = arm.helmet
+    if h ~= nil and h.lvl > 0 and h.dur > 0 then hl = h.lvl end
+    local v = arm.vest
+    if v ~= nil and v.lvl > 0 and v.dur > 0 then vl = v.lvl end
+  end
+  local aim = 0
+  if (aimT or 0) > 0.5 then aim = 1 end
+  return w .. "," .. hl .. "," .. vl .. "," .. aim
+end
+
 function mpSendState()
   local alive = 1
   if self.dead then alive = 0 end
   net.send("P," .. mpr2(self.x) .. "," .. mpr2(self.y) .. "," .. mpr2(self.z) .. "," .. mpr2(self.ry or 0) .. "," .. stance .. "," ..
-    math.floor(self.hp) .. "," .. alive .. "," .. mpr2(self.sy or 1.8))
+    math.floor(self.hp) .. "," .. alive .. "," .. mpr2(self.sy or 1.8) .. "," .. mpLook())
 end
 
 function mpZoneMsg()
@@ -1497,6 +1577,10 @@ function mpHandle(m)
     r.hp = tonumber(f[6]) or 100
     if f[7] == "0" then r.alive = false end
     r.sy = tonumber(f[8]) or 1.8
+    r.w = tonumber(f[9]) or 0
+    r.hl = tonumber(f[10]) or 0
+    r.vl = tonumber(f[11]) or 0
+    r.aim = tonumber(f[12]) or 0
     r.last = time or 0
   elseif kind == "S" then
     remoteShot(id, f)
