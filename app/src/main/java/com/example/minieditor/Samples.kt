@@ -1572,11 +1572,21 @@ function mpCarState()
     if cars[i] == carObj then
       local c = carObj
       local seat = self.seat or 1
-      if seat ~= 1 then return "," .. i .. "," .. seat end      -- a passenger: the vehicle is moved by its driver
-      return "," .. i .. "," .. seat .. "," .. mpr2(c.x) .. "," .. mpr2(c.y) .. "," .. mpr2(c.z) .. "," .. mpr2(c.ry or 0) .. "," .. mpr2(c.rx or 0) .. "," .. mpr2(c.rz or 0)
+      local nm = string.gsub(tostring(c.name), ",", " ")
+      if seat ~= 1 then return "," .. nm .. "," .. seat end      -- a passenger: the vehicle is moved by its driver
+      return "," .. nm .. "," .. seat .. "," .. mpr2(c.x) .. "," .. mpr2(c.y) .. "," .. mpr2(c.z) .. "," .. mpr2(c.ry or 0) .. "," .. mpr2(c.rx or 0) .. "," .. mpr2(c.rz or 0)
     end
   end
   return ",0"
+end
+
+-- the number of a vehicle in the cars list, found by its name (the lists of two phones may be in a different order)
+function mpCarIndex(nm)
+  if nm == nil or nm == "0" or cars == nil then return 0 end
+  for i = 1, #cars do
+    if string.gsub(tostring(cars[i].name), ",", " ") == nm then return i end
+  end
+  return 0
 end
 
 function mpFreeCar(i, id)
@@ -1661,11 +1671,16 @@ function mpHandle(m)
     r.vl = tonumber(f[11]) or 0
     r.aim = tonumber(f[12]) or 0
     r.last = time or 0
-    local vi = tonumber(f[13]) or 0
-    if vi > 0 and cars ~= nil and cars[vi] ~= nil then
+    local vi = mpCarIndex(f[13])
+    if f[13] ~= nil and f[13] ~= "0" and vi == 0 and r.vehWarn ~= f[13] then
+      r.vehWarn = f[13]
+      log("Player " .. id .. " is in a vehicle that this phone does not have: " .. f[13] .. " (both phones need the same scene)")
+    end
+    if vi > 0 then
       local c = cars[vi]
       local seat = tonumber(f[14]) or 1
       if r.veh ~= nil and r.veh ~= vi then mpFreeCar(r.veh, id) end
+      if r.veh ~= vi or r.seat ~= seat then log("Player " .. id .. " sits in " .. c.name .. " (seat " .. seat .. ")") end
       r.veh = vi
       r.seat = seat
       if seat == 1 and not (carObj == c and (self.seat or 1) == 1) then
@@ -7015,6 +7030,10 @@ function update(dt)
   local pl = find("Player")
   local driven = pl ~= nil and pl.car == self.name and pl.seat == 1
   self.driven = driven
+  if self.mpOwner ~= nil and not self.driven then
+    heading = self.ry      -- another player drives this vehicle on his phone: it points where he says
+    speed = 0
+  end
   self.flipped = flipMode ~= 0
   crashT = (crashT or 0) - dt
   if self.wheelsDirty then self.wheelsDirty = false; placed = false end   -- a tyre was shot: put the wheels again
@@ -7226,7 +7245,7 @@ function update(dt)
   -- the front wheels turn when you steer, and the steering wheel turns too
   local target = -steer * 32
   wheelSteer = wheelSteer + (target - wheelSteer) * math.min(1, dt * 8)
-  if driven or math.abs(speed) > 0.01 or math.abs(wheelSteer) > 0.1 or not placed then
+  if driven or self.mpOwner ~= nil or math.abs(speed) > 0.01 or math.abs(wheelSteer) > 0.1 or not placed then
     placed = true
     local cs, sn = math.cos(r), math.sin(r)
     local pitch = math.rad(self.rx)
@@ -7337,6 +7356,10 @@ function update(dt)
   local pl = find("Player")
   local driven = pl ~= nil and pl.car == self.name and pl.seat == 1
   self.driven = driven
+  if self.mpOwner ~= nil and not self.driven then
+    heading = self.ry      -- another player drives this vehicle on his phone: it points where he says
+    speed = 0
+  end
   crashT = (crashT or 0) - dt
   -- parked and still: nothing to do (this saves a lot of work when there are many vehicles)
   if not driven and speed == 0 and placed and not airborne and wheelSteer * wheelSteer < 0.01 then return end
@@ -7445,7 +7468,7 @@ function update(dt)
   -- the front wheel, the fork and the handlebar turn with the steering
   local target = -steer * 28
   wheelSteer = wheelSteer + (target - wheelSteer) * math.min(1, dt * 8)
-  if driven or math.abs(speed) > 0.01 or math.abs(wheelSteer) > 0.1 or not placed then
+  if driven or self.mpOwner ~= nil or math.abs(speed) > 0.01 or math.abs(wheelSteer) > 0.1 or not placed then
     placed = true
     local cs, sn = math.cos(r), math.sin(r)
     local pitch = math.rad(self.rx)
@@ -7545,6 +7568,10 @@ function update(dt)
   local pl = find("Player")
   local pilot = pl ~= nil and pl.car == self.name and pl.seat == 1
   self.driven = pilot
+  if self.mpOwner ~= nil and not self.driven then
+    heading = self.ry      -- another player drives this vehicle on his phone: it points where he says
+    speed = 0
+  end
   local fwd = 0
   local turn = 0
   local climb = 0
@@ -7741,6 +7768,10 @@ function update(dt)
   local pl = find("Player")
   local pilot = pl ~= nil and pl.car == self.name and pl.seat == 1
   self.driven = pilot
+  if self.mpOwner ~= nil and not self.driven then
+    heading = self.ry      -- another player drives this vehicle on his phone: it points where he says
+    speed = 0
+  end
   crashT = crashT - dt
   -- parked and still: nothing to do
   if not pilot and not air and speed < 0.05 and placed and ps < 0.02 then
@@ -7999,6 +8030,10 @@ function update(dt)
   local pl = find("Player")
   local driven = pl ~= nil and pl.car == self.name and pl.seat == 1
   self.driven = driven
+  if self.mpOwner ~= nil and not self.driven then
+    heading = self.ry      -- another player drives this vehicle on his phone: it points where he says
+    speed = 0
+  end
   crashT = crashT - dt
   local rc = self.recoil or 0
   -- parked and still: nothing to do
@@ -8438,6 +8473,10 @@ function update(dt)
   local pl = find("Player")
   local driven = pl ~= nil and pl.car == self.name and pl.seat == 1
   self.driven = driven
+  if self.mpOwner ~= nil and not self.driven then
+    heading = self.ry      -- another player drives this vehicle on his phone: it points where he says
+    speed = 0
+  end
   bobT = bobT + dt
   crashT = crashT - dt
   local throttle = 0
