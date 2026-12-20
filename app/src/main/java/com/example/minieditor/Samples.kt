@@ -1111,9 +1111,10 @@ function updateFootsteps(dt, hspeed)
 end
 
 -- ===== multiplayer on the same Wi-Fi: the other phones show up as soldiers; shots, hits, deaths and blasts go over the network =====
--- (every phone runs its own copy of the island; the soldiers of the computer are taken out in a multiplayer game; vehicles and loot are not shared)
+-- (every phone runs its own copy of the island; the soldiers of the computer are taken out in a multiplayer game; the vehicle a player drives is shared, loot is not)
 mpOn = false
 remotes = {}
+remoteCars = {}      -- vehicles that another player drives: index in cars -> where it must be
 rTracers = {}
 mpSendT = 0
 mpZoneT = 0
@@ -1183,6 +1184,7 @@ end
 function removeRemote(id)
   local r = remotes[id]
   if r == nil then return end
+  if r.veh ~= nil then mpFreeCar(r.veh, id) end
   if r.pp ~= nil then
     for nm, o in pairs(r.pp) do destroy(o) end
   end
@@ -1280,6 +1282,33 @@ end
 function updateRemoteRig(r, dt)
   local R, pp = r.root, r.pp
   applyRemoteLook(r)
+  local vc = nil
+  if r.veh ~= nil and cars ~= nil then vc = cars[r.veh] end
+  if vc ~= nil and r.alive then
+    -- he sits in a vehicle: at his seat, in the same sitting pose as you
+    local st = seatDef(vc, r.seat or 1)
+    local rr = math.rad(vc.ry)
+    R.x = vc.x + math.cos(rr) * st[1] + math.sin(rr) * st[2]
+    R.z = vc.z - math.sin(rr) * st[1] + math.cos(rr) * st[2]
+    R.y = vc.y + st[3]
+    if (r.aim or 0) == 1 then R.ry = r.ry else R.ry = vc.ry end
+    R.rx = 0
+    local leg = vc.legSwing or 80
+    local arm = 15
+    if (r.seat or 1) == 1 then arm = 70 end
+    if (r.aim or 0) == 1 then arm = 88 end
+    setSw(pp, "legL", leg)
+    setSw(pp, "legR", leg)
+    setSw(pp, "shinL", -leg)
+    setSw(pp, "shinR", -leg)
+    setSw(pp, "armL", arm)
+    setSw(pp, "armR", arm)
+    for i = 1, #MP_TILT do
+      if pp[MP_TILT[i]] ~= nil then pp[MP_TILT[i]].tilt = 0 end
+    end
+    if pp.head ~= nil then pp.head.tilt = 0 end
+    return
+  end
   local moving = r.alive and r.speed > 0.6
   if moving then r.walk = r.walk + dt * math.min(12, 2 + r.speed * 1.4) end
   local s = math.sin(r.walk)
@@ -1533,7 +1562,57 @@ function mpSendState()
   local alive = 1
   if self.dead then alive = 0 end
   net.send("P," .. mpr2(self.x) .. "," .. mpr2(self.y) .. "," .. mpr2(self.z) .. "," .. mpr2(self.ry or 0) .. "," .. stance .. "," ..
-    math.floor(self.hp) .. "," .. alive .. "," .. mpr2(self.sy or 1.8) .. "," .. mpLook())
+    math.floor(self.hp) .. "," .. alive .. "," .. mpr2(self.sy or 1.8) .. "," .. mpLook() .. mpCarState())
+end
+
+-- the vehicle you drive: which one (number in the cars list) and where it is; 0 when you drive none
+function mpCarState()
+  if carObj == nil or self.car == nil or cars == nil then return ",0" end
+  for i = 1, #cars do
+    if cars[i] == carObj then
+      local c = carObj
+      local seat = self.seat or 1
+      if seat ~= 1 then return "," .. i .. "," .. seat end      -- a passenger: the vehicle is moved by its driver
+      return "," .. i .. "," .. seat .. "," .. mpr2(c.x) .. "," .. mpr2(c.y) .. "," .. mpr2(c.z) .. "," .. mpr2(c.ry or 0) .. "," .. mpr2(c.rx or 0) .. "," .. mpr2(c.rz or 0)
+    end
+  end
+  return ",0"
+end
+
+function mpFreeCar(i, id)
+  local c = nil
+  if cars ~= nil then c = cars[i] end
+  if c ~= nil and (id == nil or c.mpOwner == id) then
+    c.mpOwner = nil
+    c.speed = 0
+    remoteCars[i] = nil
+  elseif c == nil then
+    remoteCars[i] = nil
+  end
+end
+
+function mpAng(a, b, k)
+  local d = (b - a + 180) % 360 - 180
+  return a + d * k
+end
+
+-- a vehicle that another player drives moves here as it moves there
+function updateRemoteCars(dt)
+  if cars == nil then return end
+  local k = math.min(1, dt * 12)
+  for i, rc in pairs(remoteCars) do
+    local c = cars[i]
+    if c == nil or (time or 0) - rc.last > 4 then
+      mpFreeCar(i)
+    else
+      c.x = c.x + (rc.x - c.x) * k
+      c.y = c.y + (rc.y - c.y) * k
+      c.z = c.z + (rc.z - c.z) * k
+      c.ry = mpAng(c.ry, rc.ry, k)
+      c.rx = mpAng(c.rx or 0, rc.rx, k)
+      c.rz = mpAng(c.rz or 0, rc.rz, k)
+    end
+  end
 end
 
 function mpZoneMsg()
@@ -1582,6 +1661,32 @@ function mpHandle(m)
     r.vl = tonumber(f[11]) or 0
     r.aim = tonumber(f[12]) or 0
     r.last = time or 0
+    local vi = tonumber(f[13]) or 0
+    if vi > 0 and cars ~= nil and cars[vi] ~= nil then
+      local c = cars[vi]
+      local seat = tonumber(f[14]) or 1
+      if r.veh ~= nil and r.veh ~= vi then mpFreeCar(r.veh, id) end
+      r.veh = vi
+      r.seat = seat
+      if seat == 1 and not (carObj == c and (self.seat or 1) == 1) then
+        c.mpOwner = id
+        local rc = remoteCars[vi]
+        if rc == nil then
+          rc = { x = c.x, y = c.y, z = c.z, ry = c.ry, rx = c.rx or 0, rz = c.rz or 0 }
+          remoteCars[vi] = rc
+        end
+        rc.x = tonumber(f[15]) or rc.x
+        rc.y = tonumber(f[16]) or rc.y
+        rc.z = tonumber(f[17]) or rc.z
+        rc.ry = tonumber(f[18]) or rc.ry
+        rc.rx = tonumber(f[19]) or rc.rx
+        rc.rz = tonumber(f[20]) or rc.rz
+        rc.last = time or 0
+      end
+    elseif r.veh ~= nil then
+      mpFreeCar(r.veh, id)
+      r.veh = nil
+    end
   elseif kind == "S" then
     remoteShot(id, f)
   elseif kind == "H" then
@@ -1687,6 +1792,7 @@ function stopMultiplayer()
   mpOn = false
   for id, r in pairs(remotes) do removeRemote(id) end
   remotes = {}
+  remoteCars = {}
   for i = 1, #rTracers do destroy(rTracers[i].o) end
   rTracers = {}
   log("You left the multiplayer game")
@@ -1740,6 +1846,7 @@ function updateMultiplayer(dt)
       log("Player " .. id .. " lost the connection")
     end
   end
+  updateRemoteCars(dt)
   updateRTracers(dt)
 end
 
@@ -5130,9 +5237,20 @@ function update(dt)
   if input.buttonsPressed["Drive"] then
     if self.car == nil then
       local c = nearestCar()
-      if c ~= nil then enterCar(c, 1) else log("No car close enough - walk up to a car and tap DRIVE or SEAT") end
+      if c ~= nil then
+        if c.mpOwner ~= nil then
+          enterCar(c, 2)
+          log("Another player drives this vehicle: you sit beside him")
+        else
+          enterCar(c, 1)
+        end
+      else
+        log("No car close enough - walk up to a car and tap DRIVE or SEAT")
+      end
     elseif self.seat == 1 then
       leaveCar()
+    elseif carObj ~= nil and carObj.mpOwner ~= nil then
+      log("Another player drives this vehicle")
     else
       self.seat = 1
       log("Driver seat")
@@ -5143,6 +5261,7 @@ function update(dt)
       if c ~= nil then enterCar(c, 2) else log("No car close enough - walk up to a car and tap DRIVE or SEAT") end
     else
       self.seat = self.seat % (carObj.nseats or 4) + 1
+      if self.seat == 1 and carObj.mpOwner ~= nil then self.seat = self.seat % (carObj.nseats or 4) + 1 end
       log("Now in the " .. seatName(self.seat))
     end
   elseif input.jumpPressed and self.car ~= nil then
