@@ -1139,12 +1139,37 @@ function mkPart(shape, sx, sy, sz, c)
   return o
 end
 
--- a soldier made of a few boxes for another player
+MP_SHOW = { "head", "torso", "pack", "legL", "legR", "shinL", "shinR", "armL", "armR", "handL", "handR", "bootL", "bootR", "belt", "pouch", "eyeL", "eyeR", "sleeveL", "sleeveR", "gun" }
+MP_TILT = { "gun", "g2", "g3", "g4", "g5", "g6", "g7", "s1", "s2", "s3", "s4" }
+
+-- another player: a copy of the soldier model (or, if that is not possible, a soldier made of a few boxes)
 function makeAvatar(id)
   local c = MPCOL[(id - 1) % #MPCOL + 1]
   local d = { c[1] * 0.45, c[2] * 0.45, c[3] * 0.45 }
   local r = { id = id, x = 0, y = -50, z = 0, tx = 0, ty = -50, tz = 0, ry = 0, tr = 0, stance = 0, sy = 1.8, hp = 100, alive = true,
               last = time or 0, first = true, walk = 0, stepAcc = 0, stepFoot = 1, speed = 0, dead = 0 }
+  -- the real soldier model: a copy of this player's own body (the same parts, so the same look)
+  if cloneRig ~= nil and self ~= nil then
+    local ok, root, parts = pcall(cloneRig, self, "Remote " .. id)
+    if ok and root ~= nil and parts ~= nil and parts.torso ~= nil and parts.legL ~= nil then
+      root.opacity = 0
+      for nm, o in pairs(parts) do o.opacity = 0 end
+      for i = 1, #MP_SHOW do
+        if parts[MP_SHOW[i]] ~= nil then parts[MP_SHOW[i]].opacity = 1 end
+      end
+      for nm, v in pairs(GUNSHOW.rifle) do
+        if parts[nm] ~= nil then parts[nm].opacity = 1 end
+      end
+      root.y = -50
+      r.root = root
+      r.pp = parts
+      return r
+    end
+    if ok and root ~= nil then destroy(root) end
+    if ok and parts ~= nil then
+      for nm, o in pairs(parts) do destroy(o) end
+    end
+  end
   r.torso = mkPart("cube", 0.55, 0.7, 0.3, c)
   r.head = mkPart("sphere", 0.32, 0.34, 0.32, { 0.9, 0.75, 0.62 })
   r.legL = mkPart("cube", 0.22, 0.75, 0.26, d)
@@ -1158,6 +1183,10 @@ end
 function removeRemote(id)
   local r = remotes[id]
   if r == nil then return end
+  if r.pp ~= nil then
+    for nm, o in pairs(r.pp) do destroy(o) end
+  end
+  if r.root ~= nil then destroy(r.root) end
   for _, nm in ipairs({ "torso", "head", "legL", "legR", "armL", "armR", "gun" }) do
     if r[nm] ~= nil then destroy(r[nm]) end
   end
@@ -1194,6 +1223,80 @@ function remoteStep(r)
   playSound("step_" .. kind .. tag .. r.stepFoot, vol, 0.95 + math.random() * 0.1, panToMe(r.x, r.z))
 end
 
+function setSw(pp, nm, v)
+  if pp[nm] ~= nil then pp[nm].swing = v end
+end
+
+-- the soldier model of another player: the same walking, crouching, lying and falling poses as your own body
+function updateRemoteRig(r, dt)
+  local R, pp = r.root, r.pp
+  local moving = r.alive and r.speed > 0.6
+  if moving then r.walk = r.walk + dt * math.min(12, 2 + r.speed * 1.4) end
+  local s = math.sin(r.walk)
+  R.x = r.x
+  R.z = r.z
+  R.ry = r.ry
+  local leanTo = 0
+  local tl = 0
+  local headTilt = 0
+  if r.alive then
+    r.dead = 0
+    R.y = r.y
+    local want = 0
+    if moving then want = 38 end
+    r.amp = (r.amp or 0) + (want - (r.amp or 0)) * math.min(1, dt * 8)
+    local a = r.amp
+    local legL, legR = a * s, -a * s
+    local shL, shR = -a * 0.9 * math.max(0, 0.35 - s), -a * 0.9 * math.max(0, 0.35 + s)
+    local arm = 66
+    local armD = a * 0.12 * s
+    if r.stance == 1 then
+      local st = 0
+      if moving then st = 6 * s end
+      legL, legR, shL, shR = 55 + st, 55 - st, -96 - st, -96 + st
+    elseif r.stance == 2 then
+      local st = 0
+      if moving then st = 8 * math.sin(r.walk * 0.7) end
+      legL, legR, shL, shR = st, -st, 0, 0
+      arm = 150
+      armD = 0
+      tl = 88
+      headTilt = 80
+      leanTo = -88
+    end
+    setSw(pp, "legL", legL)
+    setSw(pp, "legR", legR)
+    setSw(pp, "shinL", shL)
+    setSw(pp, "shinR", shR)
+    setSw(pp, "armL", arm + armD)
+    setSw(pp, "armR", arm - armD)
+    R.rx = R.rx + (leanTo - R.rx) * math.min(1, dt * 6)
+    if moving then
+      r.stepAcc = r.stepAcc + r.speed * dt
+      if r.stepAcc >= 1.5 then
+        r.stepAcc = r.stepAcc - 1.5
+        remoteStep(r)
+      end
+    end
+  else
+    -- down: he tips over backwards and sinks to the ground
+    r.dead = r.dead + dt
+    local k = math.min(1, r.dead / 0.6)
+    R.rx = 84 * k
+    R.y = r.fy + 0.9 - 0.7 * k
+    setSw(pp, "legL", 0)
+    setSw(pp, "legR", 0)
+    setSw(pp, "shinL", 0)
+    setSw(pp, "shinR", 0)
+    setSw(pp, "armL", 55 + 80 * k)
+    setSw(pp, "armR", 55 + 80 * k)
+  end
+  for i = 1, #MP_TILT do
+    if pp[MP_TILT[i]] ~= nil then pp[MP_TILT[i]].tilt = tl end
+  end
+  if pp.head ~= nil then pp.head.tilt = headTilt end
+end
+
 function updateRemote(r, dt)
   if r.first then
     r.x, r.y, r.z, r.ry = r.tx, r.ty, r.tz, r.tr
@@ -1210,6 +1313,10 @@ function updateRemote(r, dt)
   r.speed = r.speed + (spd - r.speed) * math.min(1, 6 * dt)
   local k = (r.sy or 1.8) / 1.8
   r.fy = r.y - (r.sy or 1.8) / 2
+  if r.root ~= nil then
+    updateRemoteRig(r, dt)
+    return
+  end
   if r.alive then
     local moving = r.speed > 0.6
     if moving then r.walk = r.walk + dt * math.min(12, 2 + r.speed * 1.4) end

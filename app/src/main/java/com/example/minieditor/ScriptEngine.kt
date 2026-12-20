@@ -262,6 +262,60 @@ class ScriptEngine(private val scene: Scene, private val log: (String) -> Unit) 
         }
     }
 
+    /**
+     * cloneRig(person, newName) copies a rigged person (the root object and everything attached to it, but not the first-person parts)
+     * and returns the new root and a table of the new parts by name (the name without the root's name: "head", "armL" ...).
+     * The copies have no script and no collider; the other players of a multiplayer game are made like this.
+     */
+    private val cloneRigFn = object : VarArgFunction() {
+        override fun invoke(args: Varargs): Varargs {
+            val src = tableOwner[args.arg(1).checktable()] ?: throw LuaError("cloneRig: give an object")
+            val newName = args.optjstring(2, src.name + " copy")
+            val list = ArrayList<SceneObject>()
+            list.add(src)
+            var i = 0
+            while (i < list.size && list.size < 120) {
+                val u = Rig.ensureUid(list[i])
+                for (o in scene.objects) if (o.parentId == u && !o.hud && !list.contains(o)) list.add(o)
+                i++
+            }
+            if (scene.objects.size + pendingSpawn.size + list.size >= maxObjects) throw LuaError("cloneRig: object limit reached")
+            val map = HashMap<SceneObject, SceneObject>()
+            val parts = LuaTable()
+            var rootT: LuaTable = LuaTable()
+            for (o in list) {
+                spawnCount++
+                val nm = if (o === src) newName else if (o.name.startsWith(src.name + " ")) newName + o.name.substring(src.name.length) else newName + " " + o.name
+                val c = SceneObject(o.shape, nm, o.x, o.y, o.z, o.rx, o.ry, o.rz, o.sx, o.sy, o.sz, o.color.copyOf(), o.model)
+                c.shadow = o.shadow
+                c.spec = o.spec
+                c.gloss = o.gloss
+                c.emit = o.emit
+                c.opacity = o.opacity
+                c.pattern = o.pattern
+                c.photo = o.photo
+                c.collider = 0
+                Rig.ensureUid(c)
+                if (o !== src) {
+                    val par = list.firstOrNull { it.uid == o.parentId }?.let { map[it] }
+                    if (par != null) {
+                        c.parentId = par.uid
+                        c.rel = o.rel?.copyOf()
+                    }
+                }
+                map[o] = c
+                val t = LuaTable()
+                push(c, t)
+                pendingSpawn.add(c)
+                tables[c] = t
+                tableOwner[t] = c
+                if (o === src) rootT = t
+                else parts.set(if (nm.startsWith(newName + " ")) nm.substring(newName.length + 1) else nm, t)
+            }
+            return LuaValue.varargsOf(rootT, parts)
+        }
+    }
+
     /** groundHeight(x, z) = height of the terrain surface at that spot (0 if there is no terrain). */
     private val groundFn = object : VarArgFunction() {
         override fun invoke(args: Varargs): Varargs {
@@ -745,6 +799,7 @@ class ScriptEngine(private val scene: Scene, private val log: (String) -> Unit) 
                 g.set("net", netTable)
                 g.set("findAll", findAllFn)
                 g.set("spawn", spawnFn)
+                g.set("cloneRig", cloneRigFn)
                 g.set("groundHeight", groundFn)
                 g.set("waterHeight", waterFn)
                 g.set("destroy", destroyFn)
