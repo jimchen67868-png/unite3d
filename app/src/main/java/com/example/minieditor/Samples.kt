@@ -8561,7 +8561,7 @@ end
 
     private val BR_ZONE = """-- The storm: a see-through blue wall (a ring of flat panels side by side) that closes in. Standing outside it hurts.
 local NPOSTS = 40
-local stages = { { 35, 25, 22 }, { 30, 20, 12 }, { 25, 20, 5 } }
+local stages = { { 35, 62, 22 }, { 30, 50, 12 }, { 25, 50, 5 } }
 
 -- tells where the nearest plane and the nearest tank stand (north = -Z, east = +X)
 function aircraftHint()
@@ -9677,7 +9677,7 @@ end
             0 -> BR_ZONE
             1 -> BR_ZONE
                 .replace("local NPOSTS = 40", "local NPOSTS = 56")
-                .replace("local stages = { { 35, 25, 22 }, { 30, 20, 12 }, { 25, 20, 5 } }", "local stages = { { 45, 40, 110 }, { 40, 35, 70 }, { 35, 30, 40 }, { 30, 25, 15 } }")
+                .replace("local stages = { { 35, 62, 22 }, { 30, 50, 12 }, { 25, 50, 5 } }", "local stages = { { 45, 100, 110 }, { 40, 88, 70 }, { 35, 75, 40 }, { 30, 62, 15 } }")
                 .replace("  r = 38\n", "  r = 165\n")
                 .replace("\"cube\", self.x, 8, self.z", "\"cube\", self.x, 20, self.z")
                 .replace("p.sy = 16", "p.sy = 60")
@@ -9686,7 +9686,7 @@ end
                 .replace("8 enemies on the island", nBots.toString() + " enemies on the island")
             4 -> BR_ZONE
                 .replace("local NPOSTS = 40", "local NPOSTS = 130")
-                .replace("local stages = { { 35, 25, 22 }, { 30, 20, 12 }, { 25, 20, 5 } }", "local stages = { { 150, 130, 580 }, { 135, 115, 370 }, { 120, 100, 210 }, { 90, 75, 110 }, { 70, 55, 40 } }")
+                .replace("local stages = { { 35, 62, 22 }, { 30, 50, 12 }, { 25, 50, 5 } }", "local stages = { { 150, 325, 580 }, { 135, 288, 370 }, { 120, 250, 210 }, { 90, 188, 110 }, { 70, 138, 40 } }")
                 .replace("  r = 38\n", "  r = 770\n")
                 .replace("\"cube\", self.x, 8, self.z", "\"cube\", self.x, 120, self.z")
                 .replace("p.sy = 16", "p.sy = 340")
@@ -9695,7 +9695,7 @@ end
                 .replace("8 enemies on the island", nBots.toString() + " enemies on the island")
             3 -> BR_ZONE
                 .replace("local NPOSTS = 40", "local NPOSTS = 96")
-                .replace("local stages = { { 35, 25, 22 }, { 30, 20, 12 }, { 25, 20, 5 } }", "local stages = { { 100, 90, 330 }, { 90, 80, 210 }, { 80, 70, 120 }, { 60, 50, 60 }, { 50, 40, 20 } }")
+                .replace("local stages = { { 35, 62, 22 }, { 30, 50, 12 }, { 25, 50, 5 } }", "local stages = { { 100, 225, 330 }, { 90, 200, 210 }, { 80, 175, 120 }, { 60, 125, 60 }, { 50, 100, 20 } }")
                 .replace("  r = 38\n", "  r = 440\n")
                 .replace("\"cube\", self.x, 8, self.z", "\"cube\", self.x, 80, self.z")
                 .replace("p.sy = 16", "p.sy = 200")
@@ -9704,7 +9704,7 @@ end
                 .replace("8 enemies on the island", nBots.toString() + " enemies on the island")
             else -> BR_ZONE
                 .replace("local NPOSTS = 40", "local NPOSTS = 72")
-                .replace("local stages = { { 35, 25, 22 }, { 30, 20, 12 }, { 25, 20, 5 } }", "local stages = { { 70, 60, 190 }, { 60, 50, 120 }, { 50, 40, 70 }, { 40, 30, 35 }, { 30, 25, 12 } }")
+                .replace("local stages = { { 35, 62, 22 }, { 30, 50, 12 }, { 25, 50, 5 } }", "local stages = { { 70, 150, 190 }, { 60, 125, 120 }, { 50, 100, 70 }, { 40, 75, 35 }, { 30, 62, 12 } }")
                 .replace("  r = 38\n", "  r = 270\n")
                 .replace("\"cube\", self.x, 8, self.z", "\"cube\", self.x, 60, self.z")
                 .replace("p.sy = 16", "p.sy = 140")
