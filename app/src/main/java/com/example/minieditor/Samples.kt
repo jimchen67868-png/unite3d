@@ -1574,7 +1574,7 @@ function mpCarState()
       local seat = self.seat or 1
       local nm = string.gsub(tostring(c.name), ",", " ")
       if seat ~= 1 then return "," .. nm .. "," .. seat end      -- a passenger: the vehicle is moved by its driver
-      return "," .. nm .. "," .. seat .. "," .. mpr2(c.x) .. "," .. mpr2(c.y) .. "," .. mpr2(c.z) .. "," .. mpr2(c.ry or 0) .. "," .. mpr2(c.rx or 0) .. "," .. mpr2(c.rz or 0)
+      return "," .. nm .. "," .. seat .. "," .. mpr2(c.x) .. "," .. mpr2(c.y) .. "," .. mpr2(c.z) .. "," .. mpr2(c.ry or 0) .. "," .. mpr2(c.rx or 0) .. "," .. mpr2(c.rz or 0) .. "," .. mpr2(c.wsteer or 0)
     end
   end
   return ",0"
@@ -1621,6 +1621,7 @@ function updateRemoteCars(dt)
       c.ry = mpAng(c.ry, rc.ry, k)
       c.rx = mpAng(c.rx or 0, rc.rx, k)
       c.rz = mpAng(c.rz or 0, rc.rz, k)
+      c.mpSteer = (c.mpSteer or 0) + ((rc.ws or 0) - (c.mpSteer or 0)) * k
     end
   end
 end
@@ -1696,6 +1697,7 @@ function mpHandle(m)
         rc.ry = tonumber(f[18]) or rc.ry
         rc.rx = tonumber(f[19]) or rc.rx
         rc.rz = tonumber(f[20]) or rc.rz
+        rc.ws = tonumber(f[21]) or 0
         rc.last = time or 0
       end
     elseif r.veh ~= nil then
@@ -7030,9 +7032,25 @@ function update(dt)
   local pl = find("Player")
   local driven = pl ~= nil and pl.car == self.name and pl.seat == 1
   self.driven = driven
-  if self.mpOwner ~= nil and not self.driven then
-    heading = self.ry      -- another player drives this vehicle on his phone: it points where he says
+  if self.mpOwner ~= nil and not driven then
+    -- another player drives this car on his phone: the player script puts the body where he says; here only the wheels and the steering wheel follow
+    heading = self.ry
     speed = 0
+    rollDeg = self.rz or 0
+    local rr = math.rad(heading)
+    local cs, sn = math.cos(rr), math.sin(rr)
+    local pitch = math.rad(self.rx)
+    local cp, sp = math.cos(pitch), math.sin(pitch)
+    wheelSteer = self.mpSteer or 0
+    for i = 1, 4 do
+      local w = WOFF[i]
+      local yawW = heading
+      if i <= 2 then yawW = heading + wheelSteer end
+      put(wheels[i], w[1], w[2], w[3], self.x, self.z, cs, sn, cp, sp, yawW, self.rx, 90)
+    end
+    put(bars[1], -0.45, 0.62, -0.62, self.x, self.z, cs, sn, cp, sp, heading, self.rx - 20, 0)
+    put(bars[2], -0.45, 0.62, -0.62, self.x, self.z, cs, sn, cp, sp, heading, self.rx - 20, 0)
+    return
   end
   self.flipped = flipMode ~= 0
   crashT = (crashT or 0) - dt
@@ -7245,6 +7263,7 @@ function update(dt)
   -- the front wheels turn when you steer, and the steering wheel turns too
   local target = -steer * 32
   wheelSteer = wheelSteer + (target - wheelSteer) * math.min(1, dt * 8)
+  self.wsteer = wheelSteer      -- the other players read this to turn the wheels the same
   if driven or self.mpOwner ~= nil or math.abs(speed) > 0.01 or math.abs(wheelSteer) > 0.1 or not placed then
     placed = true
     local cs, sn = math.cos(r), math.sin(r)
@@ -7356,9 +7375,20 @@ function update(dt)
   local pl = find("Player")
   local driven = pl ~= nil and pl.car == self.name and pl.seat == 1
   self.driven = driven
-  if self.mpOwner ~= nil and not self.driven then
-    heading = self.ry      -- another player drives this vehicle on his phone: it points where he says
+  if self.mpOwner ~= nil and not driven then
+    -- another player rides this bike on his phone: the player script puts the body where he says; here only the front wheel, the fork and the handlebar follow
+    heading = self.ry
     speed = 0
+    local rr = math.rad(heading)
+    local cs, sn = math.cos(rr), math.sin(rr)
+    local pitch = math.rad(self.rx)
+    local cp, sp = math.cos(pitch), math.sin(pitch)
+    wheelSteer = self.mpSteer or 0
+    local yw = heading + wheelSteer
+    put(fw, 0, -0.27, -0.85, self.x, self.z, cs, sn, cp, sp, yw, self.rx, 90)
+    put(fork, 0, 0.0, -0.85, self.x, self.z, cs, sn, cp, sp, yw, self.rx, 0)
+    put(bar, 0, 0.5, -0.75, self.x, self.z, cs, sn, cp, sp, yw, self.rx, 0)
+    return
   end
   crashT = (crashT or 0) - dt
   -- parked and still: nothing to do (this saves a lot of work when there are many vehicles)
@@ -7468,6 +7498,7 @@ function update(dt)
   -- the front wheel, the fork and the handlebar turn with the steering
   local target = -steer * 28
   wheelSteer = wheelSteer + (target - wheelSteer) * math.min(1, dt * 8)
+  self.wsteer = wheelSteer      -- the other players read this to turn the wheels the same
   if driven or self.mpOwner ~= nil or math.abs(speed) > 0.01 or math.abs(wheelSteer) > 0.1 or not placed then
     placed = true
     local cs, sn = math.cos(r), math.sin(r)
@@ -7569,8 +7600,10 @@ function update(dt)
   local pilot = pl ~= nil and pl.car == self.name and pl.seat == 1
   self.driven = pilot
   if self.mpOwner ~= nil and not self.driven then
-    heading = self.ry      -- another player drives this vehicle on his phone: it points where he says
+    -- another player drives this vehicle on his phone: the player script puts it where he says, here only the speed stays at nothing
+    heading = self.ry
     speed = 0
+    return
   end
   local fwd = 0
   local turn = 0
@@ -7769,8 +7802,10 @@ function update(dt)
   local pilot = pl ~= nil and pl.car == self.name and pl.seat == 1
   self.driven = pilot
   if self.mpOwner ~= nil and not self.driven then
-    heading = self.ry      -- another player drives this vehicle on his phone: it points where he says
+    -- another player drives this vehicle on his phone: the player script puts it where he says, here only the speed stays at nothing
+    heading = self.ry
     speed = 0
+    return
   end
   crashT = crashT - dt
   -- parked and still: nothing to do
@@ -8031,8 +8066,10 @@ function update(dt)
   local driven = pl ~= nil and pl.car == self.name and pl.seat == 1
   self.driven = driven
   if self.mpOwner ~= nil and not self.driven then
-    heading = self.ry      -- another player drives this vehicle on his phone: it points where he says
+    -- another player drives this vehicle on his phone: the player script puts it where he says, here only the speed stays at nothing
+    heading = self.ry
     speed = 0
+    return
   end
   crashT = crashT - dt
   local rc = self.recoil or 0
@@ -8474,8 +8511,10 @@ function update(dt)
   local driven = pl ~= nil and pl.car == self.name and pl.seat == 1
   self.driven = driven
   if self.mpOwner ~= nil and not self.driven then
-    heading = self.ry      -- another player drives this vehicle on his phone: it points where he says
+    -- another player drives this vehicle on his phone: the player script puts it where he says, here only the speed stays at nothing
+    heading = self.ry
     speed = 0
+    return
   end
   bobT = bobT + dt
   crashT = crashT - dt
