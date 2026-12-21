@@ -814,10 +814,19 @@ end
 ACOL = { r556 = { 0.95, 0.8, 0.15 }, r9 = { 0.95, 0.5, 0.1 }, g12 = { 0.85, 0.2, 0.2 }, r762 = { 0.25, 0.45, 0.95 }, rkt = { 0.35, 0.5, 0.3 } }
 
 -- puts a small thing on the ground in front of the player: kind = "weapon", "med", "ammo" or "gren"
-function placeDrop(kind, key, amt, sx, sy, sz, r, g, b)
+dropSeq = 0
+
+function placeDrop(kind, key, amt, sx, sy, sz, r, g, b, dur)
   local yaw = math.rad(input.yaw)
   local x = self.x - math.sin(yaw) * 1.4 + (math.random() - 0.5) * 0.5
   local z = self.z - math.cos(yaw) * 1.4 + (math.random() - 0.5) * 0.5
+  if dropPile ~= nil then
+    -- a loot pile: the things lie in a ring around the place where he died
+    local a = math.random() * 6.28
+    local rr = 0.4 + math.random() * 0.9
+    x = dropPile.x + math.cos(a) * rr
+    z = dropPile.z + math.sin(a) * rr
+  end
   local gy = groundHeight(x, z)
   local ok, o = pcall(spawn, "cube", x, gy + 0.14, z)
   if not ok then return false end
@@ -831,7 +840,14 @@ function placeDrop(kind, key, amt, sx, sy, sz, r, g, b)
   o.shadow = false
   o.collider = 0
   o.ry = math.deg(yaw)
-  drops[#drops + 1] = { o = o, kind = kind, key = key, mag = amt, amt = amt, t = 0, armed = false, y = gy + 0.14 }
+  dropSeq = dropSeq + 1
+  local uid = (net.id or 0) * 100000 + dropSeq
+  drops[#drops + 1] = { o = o, kind = kind, key = key, mag = amt, amt = amt, t = 0, armed = false, y = gy + 0.14, uid = uid, dur = dur }
+  if mpOn then
+    -- the others see the thing on the ground too
+    net.sendR("I," .. uid .. "," .. kind .. "," .. tostring(key or "-") .. "," .. amt .. "," .. mpr2(sx) .. "," .. mpr2(sy) .. "," .. mpr2(sz) .. "," ..
+      mpr2(r) .. "," .. mpr2(g) .. "," .. mpr2(b) .. "," .. mpr2(x) .. "," .. mpr2(gy + 0.14) .. "," .. mpr2(z) .. "," .. mpr2(math.deg(yaw)) .. "," .. mpr2(dur or 0))
+  end
   if #drops > 30 then
     destroy(drops[1].o)
     table.remove(drops, 1)
@@ -843,6 +859,46 @@ function spawnDrop(key, m)
   local w = WEAPONS[key]
   local c = ACOL[w.ammo]
   placeDrop("weapon", key, m, 0.16, 0.12, 0.9 * w.len, c[1], c[2], c[3])
+end
+
+-- a player who dies leaves what he carries on the ground, in a pile where he fell (the others see it and can take it)
+function dropAllOnDeath()
+  storeAmmo()
+  dropPile = { x = self.x, z = self.z }
+  -- the guns, with the bullets that are in them
+  for i = 1, #slots do
+    local k = slots[i]
+    if WEAPONS[k] ~= nil then spawnDrop(k, (mags ~= nil and mags[k]) or 0) end
+  end
+  -- the ammo in his bag: packs (at most three of each kind)
+  for key, pk in pairs(DROPPACK) do
+    local have = ammoBag[key] or 0
+    local n = 0
+    while have > 0 and n < 3 do
+      local take = math.min(have, pk)
+      if not placeDrop("ammo", key, take, 0.3, 0.18, 0.22, ACOL[key][1], ACOL[key][2], ACOL[key][3]) then break end
+      have = have - take
+      n = n + 1
+    end
+    ammoBag[key] = 0
+  end
+  syncAmmo()
+  -- the armor, with what is left of it
+  for i = 1, 3 do
+    local a = arm[ARMKINDS[i]]
+    if a.lvl > 0 and a.dur > 0 then
+      placeArmor(ARMKINDS[i], a.lvl, a.dur)
+      a.lvl = 0
+      a.dur = 0
+    end
+  end
+  publishArmor()
+  -- medkits, grenades, painkillers, flash grenades
+  for i = 1, math.min(medkits, 2) do placeDrop("med", nil, 1, 0.34, 0.2, 0.42, 0.95, 0.3, 0.3) end
+  for i = 1, math.min(grenades, 2) do placeDrop("gren", nil, 1, 0.2, 0.2, 0.3, 0.3, 0.5, 0.25) end
+  if painkillers > 0 then placeDrop("pain", nil, 1, 0.2, 0.28, 0.2, 0.25, 0.6, 0.95) end
+  if flashes > 0 then placeDrop("flash", nil, 1, 0.22, 0.22, 0.22, 0.98, 0.96, 0.7) end
+  dropPile = nil
 end
 
 -- ammo: a pack of bullets is dropped each time (30 / 25 / 5 / 5 by kind)
@@ -965,6 +1021,7 @@ function updateDrops(dt)
       if dd > 6.5 then d.armed = true end
     elseif dd < 2.25 and self.car == nil and not self.dead then
       if pickDrop(d) then
+        if mpOn and d.uid ~= nil then net.sendR("J," .. d.uid) end
         destroy(d.o)
         table.remove(drops, i)
       end
@@ -1556,6 +1613,53 @@ function remoteShot(id, f)
   end
 end
 
+-- something another player puts on the ground: the same thing lies here (you can take it too)
+function remoteDrop(f)
+  local uid = tonumber(f[1])
+  if uid == nil then return end
+  for i = 1, #drops do
+    if drops[i].uid == uid then return end
+  end
+  local kind, key = f[2], f[3]
+  if key == "-" then key = nil end
+  local amt = tonumber(f[4]) or 1
+  local x, y, z = tonumber(f[11]), tonumber(f[12]), tonumber(f[13])
+  if kind == nil or x == nil or y == nil or z == nil then return end
+  if key ~= nil and tonumber(key) ~= nil then key = tonumber(key) end      -- an attachment is a number, a weapon or ammo is a name
+  local ok, o = pcall(spawn, "cube", x, y, z)
+  if not ok then return end
+  o.sx = tonumber(f[5]) or 0.2
+  o.sy = tonumber(f[6]) or 0.2
+  o.sz = tonumber(f[7]) or 0.2
+  o.r = tonumber(f[8]) or 1
+  o.g = tonumber(f[9]) or 1
+  o.b = tonumber(f[10]) or 1
+  o.emit = 0.45
+  o.shadow = false
+  o.collider = 0
+  o.ry = tonumber(f[14]) or 0
+  local dur = tonumber(f[15])
+  if dur == 0 then dur = nil end
+  drops[#drops + 1] = { o = o, kind = kind, key = key, mag = amt, amt = amt, t = 0, armed = false, y = y, uid = uid, dur = dur }
+  if #drops > 30 then
+    destroy(drops[1].o)
+    table.remove(drops, 1)
+  end
+end
+
+-- somebody took a thing from the ground: it is gone here too
+function remoteTaken(f)
+  local uid = tonumber(f[1])
+  if uid == nil then return end
+  for i = 1, #drops do
+    if drops[i].uid == uid then
+      destroy(drops[i].o)
+      table.remove(drops, i)
+      return
+    end
+  end
+end
+
 -- the shell of the tank of another player: it flies like yours (it ends where the blast of his phone comes)
 function remoteShell(f)
   local x, y, z = tonumber(f[1]), tonumber(f[2]), tonumber(f[3])
@@ -1891,6 +1995,10 @@ function mpHandle(m)
     mpSafe(remoteGrenade, f)
   elseif kind == "K" then
     mpSafe(remoteShell, f)
+  elseif kind == "I" then
+    mpSafe(remoteDrop, f)
+  elseif kind == "J" then
+    mpSafe(remoteTaken, f)
   elseif kind == "H" then
     if tonumber(f[1]) == net.id then takeNetHit(tonumber(f[2]) or 0, f[3] or "chest", id) end
   elseif kind == "D" then
@@ -2102,7 +2210,7 @@ end
 function placeArmor(kind, lvl, dur)
   local sz = ARMDROP[kind]
   local c = ARMCOL[lvl]
-  if not placeDrop("armor", kind, lvl, sz[1], sz[2], sz[3], c[1], c[2], c[3]) then return false end
+  if not placeDrop("armor", kind, lvl, sz[1], sz[2], sz[3], c[1], c[2], c[3], dur) then return false end
   drops[#drops].dur = dur
   return true
 end
@@ -5763,6 +5871,9 @@ function update(dt)
     if mpOn and not mpDeadSent then
       mpDeadSent = true
       net.sendR("D," .. lastHitBy)
+      local okd, errd = pcall(dropAllOnDeath)
+      dropPile = nil
+      if not okd then log("Loot pile error: " .. tostring(errd)) end
     end
     deadG = groundHeight(self.x, self.z)
     for k, part in pairs(P) do
