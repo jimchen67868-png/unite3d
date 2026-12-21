@@ -1453,8 +1453,11 @@ function panToMe(x, z)
   return math.max(-1, math.min(1, (dx * -lz + dz * lx) / d))
 end
 
-function netShot(ox, oy, oz, dx, dy, dz)
-  net.send("S," .. mpr2(ox) .. "," .. mpr2(oy) .. "," .. mpr2(oz) .. "," .. mpr2(dx * 100) .. "," .. mpr2(dy * 100) .. "," .. mpr2(dz * 100))
+function netShot(ox, oy, oz, dx, dy, dz, rocket)
+  local rk = 0
+  if rocket then rk = 1 end
+  local msg = "S," .. mpr2(ox) .. "," .. mpr2(oy) .. "," .. mpr2(oz) .. "," .. mpr2(dx * 100) .. "," .. mpr2(dy * 100) .. "," .. mpr2(dz * 100) .. "," .. rk
+  if rocket then net.sendR(msg) else net.send(msg) end      -- a rocket must arrive, a bullet may be lost
 end
 
 -- a shot of another player: the sound from where he stands (in the right ear), the flash and a tracer
@@ -1462,24 +1465,93 @@ function remoteShot(id, f)
   local ox, oy, oz = tonumber(f[1]), tonumber(f[2]), tonumber(f[3])
   local dx, dy, dz = (tonumber(f[4]) or 0) / 100, (tonumber(f[5]) or 0) / 100, (tonumber(f[6]) or 0) / 100
   if ox == nil or oy == nil or oz == nil then return end
+  local rocket = (tonumber(f[7]) or 0) == 1
   local hx, hz = ox - self.x, oz - self.z
   local d = math.sqrt(hx * hx + hz * hz)
-  playSound("shot", math.max(0.1, 0.9 - d / 90), 0.9 + math.random() * 0.2, panToMe(ox, oz))
+  if rocket then
+    playSound("boom", math.max(0.1, 0.8 - d / 110), 1.7, panToMe(ox, oz))
+  else
+    playSound("shot", math.max(0.1, 0.9 - d / 90), 0.9 + math.random() * 0.2, panToMe(ox, oz))
+  end
   muzzleFlash(ox, oy, oz)
-  local ok, b = pcall(spawn, "cube", ox, oy, oz)
-  if ok then
-    b.sx = 0.035
-    b.sy = 0.035
-    b.sz = 2.2
-    b.ry = math.deg(math.atan2(dx, dz))
-    b.rx = -math.deg(math.asin(math.max(-1, math.min(1, dy))))
+  local ok, b = pcall(spawn, "cube", ox + dx * 0.9, oy + dy * 0.9, oz + dz * 0.9)
+  if not ok then return end
+  b.ry = math.deg(math.atan2(dx, dz))
+  b.rx = -math.deg(math.asin(math.max(-1, math.min(1, dy))))
+  b.shadow = false
+  b.collider = 0
+  if rocket then
+    -- his rocket: it speeds up from 35 to 95 m/s and leaves smoke and a flame (it ends where the blast of his phone comes)
+    b.sx = 0.12
+    b.sy = 0.12
+    b.sz = 0.75
+    b.r = 0.3
+    b.g = 0.34
+    b.b = 0.26
+    b.emit = 0.2
+    rTracers[#rTracers + 1] = { o = b, vx = dx * 35, vy = dy * 35, vz = dz * 35, life = 6, rocket = true, spd = 35, trail = 0 }
+    for i = 1, 6 do
+      puff(ox - dx * (0.6 + i * 0.35) + (math.random() - 0.5) * 0.5, oy - dy * (0.6 + i * 0.35), oz - dz * (0.6 + i * 0.35) + (math.random() - 0.5) * 0.5, 0.8, 0.8, 0.8, 0.5, 2.2, 1.1, 0.5, 0.4, 0.3)
+    end
+  else
+    -- a bullet: a bright streak, long enough to be seen
+    b.sx = 0.06
+    b.sy = 0.06
+    b.sz = 5
     b.r = 1
     b.g = 0.85
     b.b = 0.3
     b.emit = 1
-    b.shadow = false
-    b.collider = 0
-    rTracers[#rTracers + 1] = { o = b, vx = dx * 420, vy = dy * 420, vz = dz * 420, life = 0.35 }
+    rTracers[#rTracers + 1] = { o = b, vx = dx * 260, vy = dy * 260, vz = dz * 260, life = 0.5 }
+  end
+end
+
+-- a grenade that another player throws: the same flight on your phone (the blast of a hand grenade comes from his phone; smoke, fire and flash start here)
+function remoteGrenade(f)
+  local x, y, z = tonumber(f[1]), tonumber(f[2]), tonumber(f[3])
+  if x == nil or y == nil or z == nil then return end
+  local ok, g = pcall(spawn, "sphere", x, y, z)
+  if not ok then return end
+  local nt = tonumber(f[7]) or 1
+  g.sx = 0.24
+  g.sy = 0.24
+  g.sz = 0.24
+  if nt == 2 then
+    g.r, g.g, g.b = 0.72, 0.72, 0.75
+  elseif nt == 3 then
+    g.r, g.g, g.b = 0.9, 0.35, 0.1
+  elseif nt == 4 then
+    g.r, g.g, g.b = 0.98, 0.96, 0.7
+  else
+    g.r, g.g, g.b = 0.22, 0.32, 0.14
+  end
+  g.shadow = false
+  g.vx = tonumber(f[4]) or 0
+  g.vy = tonumber(f[5]) or 0
+  g.vz = tonumber(f[6]) or 0
+  g.nk = nt
+  g.fuse = tonumber(f[8]) or 3
+  g.remote = true
+  grenList[#grenList + 1] = g
+end
+
+-- his rocket hit something: the rocket you see ends where the blast is
+function mpRocketGone(x, y, z)
+  local best, bd = nil, 20
+  for i = 1, #rTracers do
+    local t = rTracers[i]
+    if t.rocket then
+      local dx, dy, dz = t.o.x - x, t.o.y - y, t.o.z - z
+      local d = math.sqrt(dx * dx + dy * dy + dz * dz)
+      if d < bd then
+        best = i
+        bd = d
+      end
+    end
+  end
+  if best ~= nil then
+    destroy(rTracers[best].o)
+    table.remove(rTracers, best)
   end
 end
 
@@ -1487,6 +1559,25 @@ function updateRTracers(dt)
   for i = #rTracers, 1, -1 do
     local t = rTracers[i]
     t.life = t.life - dt
+    if t.rocket and t.life > 0 then
+      t.spd = math.min(95, t.spd + 60 * dt)
+      local sp0 = math.sqrt(t.vx * t.vx + t.vy * t.vy + t.vz * t.vz)
+      if sp0 > 0.01 then
+        local kk = t.spd / sp0
+        t.vx = t.vx * kk
+        t.vy = t.vy * kk - 0.4 * dt
+        t.vz = t.vz * kk
+      end
+      t.trail = t.trail - dt
+      if t.trail <= 0 then
+        t.trail = 0.03
+        puff(t.o.x, t.o.y, t.o.z, 0.78, 0.78, 0.78, 0.35, 1.8, 1.0, 0.45, 0.2, 0.12)
+        local fl = puff(t.o.x, t.o.y, t.o.z, 1, 0.55, 0.12, 0.3, 0.4, 0.12, 0.8, 0, 0.05)
+        if fl ~= nil then fl.emit = 1 end
+      end
+      t.o.ry = math.deg(math.atan2(t.vx, t.vz))
+      if t.o.y < groundHeight(t.o.x, t.o.z) - 0.2 then t.life = 0 end
+    end
     if t.life <= 0 then
       destroy(t.o)
       table.remove(rTracers, i)
@@ -1717,6 +1808,8 @@ function mpHandle(m)
     end
   elseif kind == "S" then
     remoteShot(id, f)
+  elseif kind == "G" then
+    remoteGrenade(f)
   elseif kind == "H" then
     if tonumber(f[1]) == net.id then takeNetHit(tonumber(f[2]) or 0, f[3] or "chest", id) end
   elseif kind == "D" then
@@ -1732,7 +1825,10 @@ function mpHandle(m)
     end
   elseif kind == "X" then
     local x, y, z = tonumber(f[1]), tonumber(f[2]), tonumber(f[3])
-    if x ~= nil and y ~= nil and z ~= nil then explode(x, y, z, tonumber(f[4]) or 10, 0, tonumber(f[5]) or 100, true) end
+    if x ~= nil and y ~= nil and z ~= nil then
+      mpRocketGone(x, y, z)
+      explode(x, y, z, tonumber(f[4]) or 10, 0, tonumber(f[5]) or 100, true)
+    end
   elseif kind == "Z" and id == 1 and zone ~= nil then
     -- the storm of the host: the storm script of this phone follows it
     zone.netOn = true
@@ -3354,7 +3450,7 @@ function shoot()
   playSound("shot", W.vol, W.pitch * (0.97 + math.random() * 0.06))
   local fx0, fy0, fz0, ox, oy, oz = aimDir(W.assist)
   muzzleFlash(ox, oy, oz)
-  if mpOn then netShot(ox, oy, oz, fx0, fy0, fz0) end
+  if mpOn then netShot(ox, oy, oz, fx0, fy0, fz0, W.rocket) end
   if W.rocket then
     launchRocket(fx0, fy0, fz0, ox, oy, oz)
     return
@@ -4266,6 +4362,9 @@ function throwGrenade(power)
   g.nk = nt
   if nt == 3 then g.fuse = 5 else g.fuse = math.max(0.3, nadeFuse) end   -- what is left of the fuse (throw it with 1 second left: it goes off as it lands)
   grenList[#grenList + 1] = g
+  if mpOn then
+    net.sendR("G," .. mpr2(g.x) .. "," .. mpr2(g.y) .. "," .. mpr2(g.z) .. "," .. mpr2(g.vx) .. "," .. mpr2(g.vy) .. "," .. mpr2(g.vz) .. "," .. nt .. "," .. mpr2(g.fuse))
+  end
   if nt == 2 then
     log("Smoke grenade thrown (" .. smokes .. " left)")
   elseif nt == 3 then
@@ -4306,7 +4405,7 @@ function updateGrenades(dt)
         fireBurst(g.x, g.y, g.z)
       elseif g.nk == 4 then
         flashBurst(g.x, g.y + 0.3, g.z)
-      else
+      elseif not g.remote then
         explode(g.x, g.y, g.z)
       end
       destroy(g)
@@ -5987,6 +6086,10 @@ function start()
   end
   player = find("Player")
   zone = find("Zone")
+  foeList = {}
+  if findAll ~= nil then foeList = findAll("ENEMY" .. "-SOLDIER") end
+  foe = nil
+  foeT = math.random() * 0.3
   home = { x = self.x, z = self.z }
   findParts()
   deadT = -1
@@ -6329,7 +6432,7 @@ end
 
 -- one shot (or a shotgun blast, or a rocket) from the gun in his hands: the same bullet, flash and sound as the player's gun
 function botFire(g, w, dx, dz, d)
-  local dy = (player.y + 0.1) - (self.y + 0.4)
+  local dy = ((foe or player).y + 0.1) - (self.y + 0.4)
   local onT = math.random() < accuracy      -- true: this shot goes at the player
   if not onT then
     -- this shot misses: it flies past the player, 1 to 3.5 m to the side and a little up or down
@@ -6527,7 +6630,7 @@ end
 function tryNade(d, dx, dz)
   if ng <= 0 or nadeT > 0 or swimming then return end
   if d < 10 or d > 26 then return end
-  if not lineClear(self.x, self.y + 1.2, self.z, player.x, player.y + 1.2, player.z) then return end
+  if not lineClear(self.x, self.y + 1.2, self.z, (foe or player).x, (foe or player).y + 1.2, (foe or player).z) then return end
   local ok, o = pcall(spawn, "sphere", self.x, self.y + 1.1, self.z)
   if not ok then return end
   o.sx = 0.22
@@ -6542,7 +6645,7 @@ function tryNade(d, dx, dz)
   local T = 1.0 + d / 35
   o.vx = dx / T
   o.vz = dz / T
-  o.vy = ((player.y + 0.2) - (self.y + 1.1) + 0.5 * world.gravity * T * T) / T
+  o.vy = (((foe or player).y + 0.2) - (self.y + 1.1) + 0.5 * world.gravity * T * T) / T
   o.fuse = 2.6
   nades[#nades + 1] = o
   ng = ng - 1
@@ -6660,6 +6763,29 @@ function botBulletVsVehicles(b, ox, oy, oz)
 end
 
 -- a bullet hurts the player: the armor takes a part of it (helmet = head, vest = chest and stomach, boots = legs) and wears out
+-- the one he fights: you, or in the BATTLE ROYALE game mode also the nearest other soldier (a soldier is not shy to shoot another soldier)
+function pickFoe()
+  local best, bd = player, 1e9
+  if not player.dead then
+    local px, pz = player.x - self.x, player.z - self.z
+    bd = math.sqrt(px * px + pz * pz)
+  end
+  if game ~= nil and game.mode == 0 and foeList ~= nil then
+    for k = 1, #foeList do
+      local e = foeList[k]
+      if e ~= nil and e ~= self and not e.dead and e.hp > 0 then
+        local ex, ez = e.x - self.x, e.z - self.z
+        local ed = math.sqrt(ex * ex + ez * ez)
+        if ed < bd then
+          best = e
+          bd = ed
+        end
+      end
+    end
+  end
+  return best
+end
+
 function hurtPlayerBullet(dmg, zone)
   local red = 0
   local wf = nil
@@ -6726,6 +6852,36 @@ function updateBullets(dt)
         pT = t
         pMul, pZone = zoneMul((oy + (b.y - oy) * t) - player.y, math.sqrt(dx * dx + dz * dz))
       end
+    end
+    local bHit, bT, bVic, bMul = false, 2, nil, 1
+    if not gone and not b.rocket and foeList ~= nil and game ~= nil and game.mode == 0 then
+      local ex, ez = b.x - ox, b.z - oz
+      local el = ex * ex + ez * ez + 0.0001
+      for k = 1, #foeList do
+        local e = foeList[k]
+        if e ~= nil and e ~= self and not e.dead and e.hp > 0 and not e.swim then
+          local t = ((e.x - ox) * ex + (e.z - oz) * ez) / el
+          if t < 0 then t = 0 elseif t > 1 then t = 1 end
+          if t < bT then
+            local dx, dz = e.x - (ox + ex * t), e.z - (oz + ez * t)
+            local dy = e.y - (oy + (b.y - oy) * t)
+            if dx * dx + dz * dz < 0.8 and math.abs(dy) < 1.1 then
+              bHit = true
+              bT = t
+              bVic = e
+              bMul = zoneMul((oy + (b.y - oy) * t) - e.y, math.sqrt(dx * dx + dz * dz))
+            end
+          end
+        end
+      end
+    end
+    if bHit and (not pHit or bT <= pT) and (not vHit or bT <= vT) then
+      -- the bullet reaches another soldier first: it hurts him (the same damage as it would hurt you)
+      gone = true
+      pHit = false
+      vHit = false
+      b.x, b.y, b.z = ox + (b.x - ox) * bT, oy + (b.y - oy) * bT, oz + (b.z - oz) * bT
+      bVic.hp = bVic.hp - (b.dmg or DMG) * bMul * botFall(b)
     end
     if vHit or pHit then
       gone = true
@@ -6805,7 +6961,12 @@ function update(dt)
   if depth > 1.1 then swimming = true elseif depth < 0.7 then swimming = false end
   self.swim = swimming      -- the player's bullets are easier to land on a swimmer (most of him is under the water)
 
-  local dx, dz = player.x - self.x, player.z - self.z
+  foeT = foeT - dt
+  if foe == nil or foeT <= 0 or foe.dead or (foe ~= player and foe.hp <= 0) then
+    foeT = 0.3 + math.random() * 0.2
+    foe = pickFoe()
+  end
+  local dx, dz = foe.x - self.x, foe.z - self.z
   local d = math.sqrt(dx * dx + dz * dz) + 0.001
   local mx, mz = 0, 0
   local aiming = false
@@ -6829,7 +6990,7 @@ function update(dt)
     local tzd = math.sqrt(tzx * tzx + tzz * tzz) + 0.001
     mx, mz = tzx / tzd, tzz / tzd
     self.ry = math.deg(math.atan2(-mx, -mz))
-  elseif (not player.dead) and d < fightR and hasAmmo() and not blind then
+  elseif (not foe.dead) and d < fightR and hasAmmo() and not blind then
     -- fight: keep the distance of the gun in his hands, strafe, shoot in bursts
     aiming = (not swimming) and reloadT <= 0 and swapT <= 0      -- the gun comes down while he reloads or changes the gun
     self.ry = math.deg(math.atan2(-dx, -dz))
@@ -6849,7 +7010,7 @@ function update(dt)
     fireT = fireT - dt
     if fireT < -dt then fireT = -dt end
     if fireT <= 0 and swapT <= 0 and reloadT <= 0 and g.mag > 0 then
-      local canShoot = d <= w.engage and (not swimming) and (player.diveDepth or 0) < 0.8 and lineClear(self.x, self.y + 0.4, self.z, player.x, player.y + 0.4, player.z)
+      local canShoot = d <= w.engage and (not swimming) and (foe.diveDepth or 0) < 0.8 and (not foe.swim or foe == player) and lineClear(self.x, self.y + 0.4, self.z, foe.x, foe.y + 0.4, foe.z)
       if canShoot then
         local shots = 0
         while fireT <= 0 and shots < 3 and g.mag > 0 do
@@ -6933,9 +7094,9 @@ function update(dt)
     P.legR.swing = -14 * math.sin(walkT * 2.2)
   else
     local pitchUp = 0
-    if aiming and player ~= nil then
-      local pdx, pdz = player.x - self.x, player.z - self.z
-      pitchUp = math.deg(math.atan2((player.y + 0.1) - (self.y + 0.3), math.sqrt(pdx * pdx + pdz * pdz) + 0.01))
+    if aiming and foe ~= nil then
+      local pdx, pdz = foe.x - self.x, foe.z - self.z
+      pitchUp = math.deg(math.atan2((foe.y + 0.1) - (self.y + 0.3), math.sqrt(pdx * pdx + pdz * pdz) + 0.01))
     end
     walkPose(dt, moving and self.grounded, sp, aiming, pitchUp)
   end
