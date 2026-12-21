@@ -26,6 +26,8 @@ function start()
   player = find("Player")
   bots = findBots()
   NBOTS = #bots
+  doorIdx = tonumber(string.match(self.name, "(%d+)")) or 0      -- the number of this door: the same on every phone
+  self.rset = nil
 end
 
 -- all the enemies, with any name and any number (copies, renamed ones): they are found by their script
@@ -58,6 +60,19 @@ function update(dt)
     if manualOpen then want = 1 else want = 0 end
     playSound("door", 0.6, 0.95 + math.random() * 0.1)
     checkT = 0.3
+    -- the other players in a multiplayer game see the door open or close too
+    if net ~= nil and net.active and doorIdx > 0 then net.sendR("O," .. doorIdx .. "," .. want) end
+  end
+  -- another player tapped DOOR on his phone (the player script puts his wish here)
+  if self.rset ~= nil then
+    local st = self.rset
+    self.rset = nil
+    manual = true
+    manualOpen = st == 1
+    manualT = 25
+    want = st
+    playSound("door", 0.6, 0.95 + math.random() * 0.1)
+    checkT = 0.3
   end
   if manual then
     manualT = manualT - dt
@@ -74,6 +89,15 @@ function update(dt)
     if far then checkT = 0.5 + math.random() * 0.3 else checkT = 0.15 end
     local n = false
     if not manual then n = near(player) end
+    -- the other players of a multiplayer game open it when they come close (the player script keeps their places in player.mpPos)
+    if not n and player ~= nil and player.mpPos ~= nil then
+      for k = 1, #player.mpPos do
+        if near(player.mpPos[k]) then
+          n = true
+          break
+        end
+      end
+    end
     if not n then
       for k = 1, NBOTS do
         if near(bots[k]) then
@@ -1995,6 +2019,9 @@ function mpHandle(m)
     mpSafe(remoteGrenade, f)
   elseif kind == "K" then
     mpSafe(remoteShell, f)
+  elseif kind == "O" then
+    local dd = doors[tonumber(f[1]) or 0]
+    if dd ~= nil then dd.rset = tonumber(f[2]) or 0 end
   elseif kind == "I" then
     mpSafe(remoteDrop, f)
   elseif kind == "J" then
@@ -2106,6 +2133,7 @@ function stopMultiplayer()
   for id, r in pairs(remotes) do removeRemote(id) end
   remotes = {}
   remoteCars = {}
+  self.mpPos = nil
   for i = 1, #rTracers do destroy(rTracers[i].o) end
   rTracers = {}
   log("You left the multiplayer game")
@@ -2161,6 +2189,16 @@ function updateMultiplayer(dt)
   end
   updateRemoteCars(dt)
   updateRTracers(dt)
+  -- where the other players are (the doors open for them too)
+  mpPosT = (mpPosT or 0) - dt
+  if mpPosT <= 0 then
+    mpPosT = 0.2
+    local l = {}
+    for id, r in pairs(remotes) do
+      l[#l + 1] = { x = r.x, y = r.y, z = r.z, dead = not r.alive }
+    end
+    self.mpPos = l
+  end
 end
 
 -- the storm for the info line: phase, what it does, how long, and how far the safe zone is
@@ -8917,7 +8955,7 @@ end
 
     private val BR_ZONE = """-- The storm: a see-through blue wall (a ring of flat panels side by side) that closes in. Standing outside it hurts.
 local NPOSTS = 40
-local stages = { { 35, 62, 22 }, { 30, 50, 12 }, { 25, 50, 5 } }
+local stages = { { 35, 100, 22 }, { 30, 80, 12 }, { 25, 80, 5 } }
 
 -- tells where the nearest plane and the nearest tank stand (north = -Z, east = +X)
 function aircraftHint()
@@ -10033,7 +10071,7 @@ end
             0 -> BR_ZONE
             1 -> BR_ZONE
                 .replace("local NPOSTS = 40", "local NPOSTS = 56")
-                .replace("local stages = { { 35, 62, 22 }, { 30, 50, 12 }, { 25, 50, 5 } }", "local stages = { { 45, 100, 110 }, { 40, 88, 70 }, { 35, 75, 40 }, { 30, 62, 15 } }")
+                .replace("local stages = { { 35, 100, 22 }, { 30, 80, 12 }, { 25, 80, 5 } }", "local stages = { { 45, 160, 110 }, { 40, 140, 70 }, { 35, 120, 40 }, { 30, 100, 15 } }")
                 .replace("  r = 38\n", "  r = 165\n")
                 .replace("\"cube\", self.x, 8, self.z", "\"cube\", self.x, 20, self.z")
                 .replace("p.sy = 16", "p.sy = 60")
@@ -10042,7 +10080,7 @@ end
                 .replace("8 enemies on the island", nBots.toString() + " enemies on the island")
             4 -> BR_ZONE
                 .replace("local NPOSTS = 40", "local NPOSTS = 130")
-                .replace("local stages = { { 35, 62, 22 }, { 30, 50, 12 }, { 25, 50, 5 } }", "local stages = { { 150, 325, 580 }, { 135, 288, 370 }, { 120, 250, 210 }, { 90, 188, 110 }, { 70, 138, 40 } }")
+                .replace("local stages = { { 35, 100, 22 }, { 30, 80, 12 }, { 25, 80, 5 } }", "local stages = { { 150, 520, 580 }, { 135, 460, 370 }, { 120, 400, 210 }, { 90, 300, 110 }, { 70, 220, 40 } }")
                 .replace("  r = 38\n", "  r = 770\n")
                 .replace("\"cube\", self.x, 8, self.z", "\"cube\", self.x, 120, self.z")
                 .replace("p.sy = 16", "p.sy = 340")
@@ -10051,7 +10089,7 @@ end
                 .replace("8 enemies on the island", nBots.toString() + " enemies on the island")
             3 -> BR_ZONE
                 .replace("local NPOSTS = 40", "local NPOSTS = 96")
-                .replace("local stages = { { 35, 62, 22 }, { 30, 50, 12 }, { 25, 50, 5 } }", "local stages = { { 100, 225, 330 }, { 90, 200, 210 }, { 80, 175, 120 }, { 60, 125, 60 }, { 50, 100, 20 } }")
+                .replace("local stages = { { 35, 100, 22 }, { 30, 80, 12 }, { 25, 80, 5 } }", "local stages = { { 100, 360, 330 }, { 90, 320, 210 }, { 80, 280, 120 }, { 60, 200, 60 }, { 50, 160, 20 } }")
                 .replace("  r = 38\n", "  r = 440\n")
                 .replace("\"cube\", self.x, 8, self.z", "\"cube\", self.x, 80, self.z")
                 .replace("p.sy = 16", "p.sy = 200")
@@ -10060,7 +10098,7 @@ end
                 .replace("8 enemies on the island", nBots.toString() + " enemies on the island")
             else -> BR_ZONE
                 .replace("local NPOSTS = 40", "local NPOSTS = 72")
-                .replace("local stages = { { 35, 62, 22 }, { 30, 50, 12 }, { 25, 50, 5 } }", "local stages = { { 70, 150, 190 }, { 60, 125, 120 }, { 50, 100, 70 }, { 40, 75, 35 }, { 30, 62, 12 } }")
+                .replace("local stages = { { 35, 100, 22 }, { 30, 80, 12 }, { 25, 80, 5 } }", "local stages = { { 70, 240, 190 }, { 60, 200, 120 }, { 50, 160, 70 }, { 40, 120, 35 }, { 30, 100, 12 } }")
                 .replace("  r = 38\n", "  r = 270\n")
                 .replace("\"cube\", self.x, 8, self.z", "\"cube\", self.x, 60, self.z")
                 .replace("p.sy = 16", "p.sy = 140")
