@@ -1461,6 +1461,49 @@ function netShot(ox, oy, oz, dx, dy, dz, rocket)
 end
 
 -- a shot of another player: the sound from where he stands (in the right ear), the flash and a tracer
+mpErrShown = false
+
+-- calls a function of the multiplayer code and shows the first error in the log (so that I can see what went wrong)
+function mpSafe(fn, a, b, c, d)
+  local ok, err = pcall(fn, a, b, c, d)
+  if not ok and not mpErrShown then
+    mpErrShown = true
+    log("Multiplayer error: " .. tostring(err))
+  end
+end
+
+-- where a bullet of another player ends (wall, tree, water or ground): the mark it leaves, like your own bullets. Returns the distance flown.
+function remoteImpact(ox, oy, oz, ux, uy, uz)
+  local step = 0.4
+  local x, y, z = ox, oy, oz
+  for i = 1, 250 do
+    x = x + ux * step
+    y = y + uy * step
+    z = z + uz * step
+    local g = groundHeight(x, z)
+    local wy = waterHeight(x, z)
+    if pointInWall(x, y, z) then
+      local hx, hy, hz, nx, ny, nz, wr, wg, wb = wallEntry(x, y, z, ux, uy, uz)
+      if hx ~= nil then
+        impactFx(hx, hy, hz, 1, nx, ny, nz, wr, wg, wb)
+      else
+        impactFx(x - ux * 0.3, y - uy * 0.3, z - uz * 0.3, 1, -ux, -uy, -uz)
+      end
+      return i * step
+    elseif treeAt(x, y, z) then
+      impactFx(x - ux * 0.3, y - uy * 0.3, z - uz * 0.3, 4, -ux, -uy, -uz)
+      return i * step
+    elseif wy ~= nil and y < wy then
+      splash(x, wy, z, 4)
+      return i * step
+    elseif g ~= nil and y < g then
+      impactFx(x, g, z, 2, 0, 1, 0)
+      return i * step
+    end
+  end
+  return 100
+end
+
 function remoteShot(id, f)
   local ox, oy, oz = tonumber(f[1]), tonumber(f[2]), tonumber(f[3])
   local dx, dy, dz = (tonumber(f[4]) or 0) / 100, (tonumber(f[5]) or 0) / 100, (tonumber(f[6]) or 0) / 100
@@ -1502,8 +1545,39 @@ function remoteShot(id, f)
     b.g = 0.85
     b.b = 0.3
     b.emit = 1
-    rTracers[#rTracers + 1] = { o = b, vx = dx * 260, vy = dy * 260, vz = dz * 260, life = 0.5 }
+    local life = 0.5
+    if d < 120 then
+      -- the mark where it hit (only when he shoots close enough to see it), and the streak ends there
+      local dl = math.sqrt(dx * dx + dy * dy + dz * dz) + 0.0001
+      local flown = remoteImpact(ox, oy, oz, dx / dl, dy / dl, dz / dl)
+      life = math.min(0.5, flown / 260 + 0.03)
+    end
+    rTracers[#rTracers + 1] = { o = b, vx = dx * 260, vy = dy * 260, vz = dz * 260, life = life }
   end
+end
+
+-- the shell of the tank of another player: it flies like yours (it ends where the blast of his phone comes)
+function remoteShell(f)
+  local x, y, z = tonumber(f[1]), tonumber(f[2]), tonumber(f[3])
+  if x == nil or y == nil or z == nil then return end
+  local vx, vy, vz = tonumber(f[4]) or 0, tonumber(f[5]) or 0, tonumber(f[6]) or 0
+  local hx, hz = x - self.x, z - self.z
+  playSound("boom", math.max(0.1, 0.9 - math.sqrt(hx * hx + hz * hz) / 110), 1.4, panToMe(x, z))
+  muzzleFlash(x, y, z)
+  local ok, s = pcall(spawn, "sphere", x, y, z)
+  if not ok then return end
+  s.sx = 0.28
+  s.sy = 0.28
+  s.sz = 0.5
+  s.r = 1
+  s.g = 0.75
+  s.b = 0.25
+  s.emit = 1
+  s.shadow = false
+  s.collider = 0
+  s.ry = math.deg(math.atan2(vx, vz))
+  s.rx = -math.deg(math.asin(math.max(-1, math.min(1, vy / (math.sqrt(vx * vx + vy * vy + vz * vz) + 0.001)))))
+  rTracers[#rTracers + 1] = { o = s, vx = vx, vy = vy, vz = vz, life = 4, shell = true }
 end
 
 -- a grenade that another player throws: the same flight on your phone (the blast of a hand grenade comes from his phone; smoke, fire and flash start here)
@@ -1540,7 +1614,7 @@ function mpRocketGone(x, y, z)
   local best, bd = nil, 20
   for i = 1, #rTracers do
     local t = rTracers[i]
-    if t.rocket then
+    if t.rocket or t.shell then
       local dx, dy, dz = t.o.x - x, t.o.y - y, t.o.z - z
       local d = math.sqrt(dx * dx + dy * dy + dz * dz)
       if d < bd then
@@ -1575,6 +1649,11 @@ function updateRTracers(dt)
         local fl = puff(t.o.x, t.o.y, t.o.z, 1, 0.55, 0.12, 0.3, 0.4, 0.12, 0.8, 0, 0.05)
         if fl ~= nil then fl.emit = 1 end
       end
+      t.o.ry = math.deg(math.atan2(t.vx, t.vz))
+      if t.o.y < groundHeight(t.o.x, t.o.z) - 0.2 then t.life = 0 end
+    end
+    if t.shell and t.life > 0 then
+      t.vy = t.vy - 1.5 * dt
       t.o.ry = math.deg(math.atan2(t.vx, t.vz))
       if t.o.y < groundHeight(t.o.x, t.o.z) - 0.2 then t.life = 0 end
     end
@@ -1807,9 +1886,11 @@ function mpHandle(m)
       r.veh = nil
     end
   elseif kind == "S" then
-    remoteShot(id, f)
+    mpSafe(remoteShot, id, f)
   elseif kind == "G" then
-    remoteGrenade(f)
+    mpSafe(remoteGrenade, f)
+  elseif kind == "K" then
+    mpSafe(remoteShell, f)
   elseif kind == "H" then
     if tonumber(f[1]) == net.id then takeNetHit(tonumber(f[2]) or 0, f[3] or "chest", id) end
   elseif kind == "D" then
@@ -1826,7 +1907,7 @@ function mpHandle(m)
   elseif kind == "X" then
     local x, y, z = tonumber(f[1]), tonumber(f[2]), tonumber(f[3])
     if x ~= nil and y ~= nil and z ~= nil then
-      mpRocketGone(x, y, z)
+      mpSafe(mpRocketGone, x, y, z)
       explode(x, y, z, tonumber(f[4]) or 10, 0, tonumber(f[5]) or 100, true)
     end
   elseif kind == "Z" and id == 1 and zone ~= nil then
@@ -4039,6 +4120,9 @@ function tankFire(dt)
     s.vz = c.aimz * 100
     s.life = 4
     shells[#shells + 1] = s
+    if mpOn then
+      net.sendR("K," .. mpr2(c.mx) .. "," .. mpr2(c.my) .. "," .. mpr2(c.mz) .. "," .. mpr2(c.aimx * 100) .. "," .. mpr2(c.aimy * 100) .. "," .. mpr2(c.aimz * 100))
+    end
     c.recoil = 1
     camera.pitch = camera.pitch - 1.5
   end
