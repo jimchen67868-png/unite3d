@@ -236,6 +236,8 @@ function start()
   self.dead = false
   self.vy = 0
   self.reserveAdd = 0
+  livesLeft = 0      -- how often you may come back after dying (the game menu at the start)
+  if game ~= nil and game.revive ~= nil then livesLeft = game.revive end
   fx = {}
   decals = {}
   decalT = 0
@@ -400,6 +402,88 @@ function start()
   lastHp = 100
   statT = 8
   over = false
+end
+
+-- what you carry when a game starts (and when you come back after dying)
+function giveStartKit()
+  slots = { "rifle", "rocket", "pistol" }
+  cur = 1
+  W = WEAPONS[slots[cur]]
+  mags = { rifle = 30, rocket = WEAPONS.rocket.mag, pistol = 12 }
+  ammoBag = { r556 = 90, r9 = 36, g12 = 0, r762 = 25, rkt = 10 }
+  att = {}
+  attStash = { 0, 0, 0, 0, 0, 0 }
+  attOff = { 0, 0, 0, 0, 0, 0 }
+  giveAttachment(2, true)
+  giveAttachment(4, true)
+  giveAttachment(5, true)
+  giveAttachment(6, true)
+  mags.rifle = WEAPONS.rifle.mag
+  grenades = 2
+  smokes = 2
+  fires = 2
+  flashes = 2
+  painkillers = 1
+  medkits = 1
+  boost = 0
+  nadeType = 1
+  arm = { helmet = { lvl = 0, dur = 0 }, vest = { lvl = 0, dur = 0 }, boots = { lvl = 0, dur = 0 } }
+  self.redHead = 0
+  self.redBody = 0
+  self.redLeg = 0
+  self.wearH = 0
+  self.wearV = 0
+  self.wearB = 0
+  unarmed = false
+  swapPhase = 0
+  swapT = 0
+  swapK = 0
+  pendingK = 1
+  reloadT = 0
+  aimLevel = 0
+  syncAmmo()
+  applyAim()
+  applyGunLook()
+  publishArmor()
+end
+
+-- you come back after dying: a new place in the safe area, full health, the start kit
+function revivePlayer()
+  livesLeft = livesLeft - 1
+  local cx, cz, cr = self.x, self.z, 60
+  if zone ~= nil and zone.radius ~= nil and zone.radius < 90000 and zone.x ~= nil then
+    cx, cz, cr = zone.x, zone.z, zone.radius * 0.8
+  end
+  local nx, nz = nil, nil
+  for tries = 1, 80 do
+    local a = math.random() * 6.2832
+    local rr = math.sqrt(math.random()) * cr
+    local px, pz = cx + math.cos(a) * rr, cz + math.sin(a) * rr
+    local g = groundHeight(px, pz)
+    local w = waterHeight(px, pz)
+    if g ~= nil and (w == nil or g > w + 0.4) and mpSpotFree(px, pz, g) then
+      nx, nz = px, pz
+      break
+    end
+  end
+  if nx == nil then nx, nz = self.x, self.z end
+  self.x = nx
+  self.z = nz
+  self.y = groundHeight(nx, nz) + 2
+  self.vy = 0
+  self.dead = false
+  self.hp = 100
+  lastHp = 100
+  deadT = 0
+  mpDeadSent = false
+  self.rx = 0
+  stance = 0
+  giveStartKit()
+  if livesLeft < 90 then
+    log("You are back! Revives left: " .. livesLeft)
+  else
+    log("You are back!")
+  end
 end
 
 -- ===== the bag =====
@@ -1245,6 +1329,24 @@ function makeAvatar(id)
       root.y = -50
       r.root = root
       r.pp = parts
+      if teamMode() then
+        -- a coloured mark above his head: blue or red
+        local okm, mk = pcall(spawn, "cube", 0, -50, 0)
+        if okm then
+          local tc = TEAMCOL[teamOfId(id)]
+          mk.sx = 0.22
+          mk.sy = 0.22
+          mk.sz = 0.22
+          mk.r = tc[1]
+          mk.g = tc[2]
+          mk.b = tc[3]
+          mk.emit = 1
+          mk.shadow = false
+          mk.collider = 0
+          attach(mk, root, 0, 1.25, 0)
+          r.marker = mk
+        end
+      end
       return r
     end
     if ok and root ~= nil then destroy(root) end
@@ -1270,6 +1372,7 @@ function removeRemote(id)
     for nm, o in pairs(r.pp) do destroy(o) end
   end
   if r.root ~= nil then destroy(r.root) end
+  if r.marker ~= nil then destroy(r.marker) end
   for _, nm in ipairs({ "torso", "head", "legL", "legR", "armL", "armR", "gun" }) do
     if r[nm] ~= nil then destroy(r[nm]) end
   end
@@ -1799,7 +1902,7 @@ end
 -- my bullet passes another player: he takes the damage (the hit goes to his phone; he knows his armor)
 function hitRemote(ox, oy, oz, b, ex, ez, seg2, dist)
   for id, r in pairs(remotes) do
-    if r.alive and r.ty > -40 then
+    if r.alive and r.ty > -40 and not (teamMode() and teamOfId(id) == myTeam()) then
       local t = ((r.x - ox) * ex + (r.z - oz) * ez) / seg2
       if t < 0 then t = 0 elseif t > 1 then t = 1 end
       local dx, dz = r.x - (ox + ex * t), r.z - (oz + ez * t)
@@ -2027,7 +2130,7 @@ function mpHandle(m)
   elseif kind == "J" then
     mpSafe(remoteTaken, f)
   elseif kind == "H" then
-    if tonumber(f[1]) == net.id then takeNetHit(tonumber(f[2]) or 0, f[3] or "chest", id) end
+    if tonumber(f[1]) == net.id and not (teamMode() and teamOfId(id) == myTeam()) then takeNetHit(tonumber(f[2]) or 0, f[3] or "chest", id) end
   elseif kind == "D" then
     local r = remotes[id]
     if r ~= nil then r.alive = false end
@@ -2065,8 +2168,12 @@ MP_PARTS = { "head", "helm", "torso", "pack", "armL", "armR", "legL", "legR", "s
   "sleeveL", "sleeveR", "hair", "body", "legs", "arms", "face", "neck", "shadow" }
 
 -- a computer soldier is an invisible body plus many visible parts: the parts must go too, or they stay in the air
-function mpRemoveParts(n)
+function mpRemoveParts(n, obj)
   if n == nil then return end
+  if obj ~= nil and descendants ~= nil then
+    local kids = descendants(obj)
+    for i = 1, #kids do destroy(kids[i]) end
+  end
   for i = 1, #MP_PARTS do
     local o = find(n .. " " .. MP_PARTS[i])
     if o ~= nil then destroy(o) end
@@ -2101,7 +2208,7 @@ function startMultiplayer()
   for k = 1, NBOTS do
     local e = bots[k]
     if e ~= nil then
-      mpRemoveParts(e.name)
+      mpRemoveParts(e.name, e)
       destroy(e)
       bots[k] = nil
     end
@@ -2142,7 +2249,7 @@ end
 function mpWon()
   if mpSeen == 0 then return false end
   for id, r in pairs(remotes) do
-    if r.alive then return false end
+    if r.alive and not (teamMode() and teamOfId(id) == myTeam()) then return false end
   end
   return not self.dead
 end
@@ -3063,11 +3170,30 @@ function findBots()
   return list
 end
 
+-- the TEAMS game mode: blue (1) against red (2); a player's team comes from his number, a soldier's from his place in the list
+function teamMode()
+  return game ~= nil and game.mode == 2
+end
+
+function teamOfId(id)
+  return 1 + ((id + 1) % 2)
+end
+
+function myTeam()
+  if mpOn and net.id ~= nil and net.id > 0 then return teamOfId(net.id) end
+  return 1
+end
+
+TEAMCOL = { { 0.25, 0.55, 1 }, { 1, 0.3, 0.25 } }
+
+-- the soldiers (and in TEAMS mode only the ones of the other team) that are still alive
 function countAlive()
   local n = 0
+  local tm = teamMode()
+  local mt = myTeam()
   for k = 1, NBOTS do
     local e = bots[k]
-    if e ~= nil and not e.dead and e.hp > 0 then n = n + 1 end
+    if e ~= nil and not e.dead and e.hp > 0 and not (tm and e.team == mt) then n = n + 1 end
   end
   return n
 end
@@ -3984,7 +4110,7 @@ function updateBullets(dt)
       local seg2 = ex * ex + ez * ez + 0.0001
       for k = 1, NBOTS do
         local e = bots[k]
-        if e ~= nil and not e.dead and e.hp > 0 then
+        if e ~= nil and not e.dead and e.hp > 0 and not (teamMode() and e.team == myTeam()) then
           -- closest point of this frame's path to the enemy (a fast bullet must not skip over it)
           local t = ((e.x - ox) * ex + (e.z - oz) * ez) / seg2
           if t < 0 then t = 0 elseif t > 1 then t = 1 end
@@ -5570,6 +5696,7 @@ function update(dt)
   processBotQueues()
   updateCameraArm(dt)
   updateMultiplayer(dt)
+  self.team = myTeam()      -- the soldiers of the other team read this
   updateSmoke(dt)
   updateFires(dt)
   updateFlash(dt)
@@ -5582,6 +5709,7 @@ function update(dt)
       camera.fov = 50
     end
     fallPose(deadT, deadG or groundHeight(self.x, self.z))
+    if (livesLeft or 0) > 0 and deadT > 6 then revivePlayer() end
     return
   end
 
@@ -5919,6 +6047,7 @@ function update(dt)
     end
     setVm(false)
     log("YOU DIED.  Enemies left: " .. countAlive())
+    if (livesLeft or 0) > 0 then log("You come back in 6 seconds.") end
     return
   end
   if not over and ((not mpOn and countAlive() == 0) or (mpOn and mpWon())) then
@@ -6322,7 +6451,18 @@ function start()
   foeList = {}
   if findAll ~= nil then foeList = findAll("ENEMY" .. "-SOLDIER") end
   foe = nil
+  foeOk = true
   foeT = math.random() * 0.3
+  marker = nil
+  self.team = 1
+  removed = false
+  for k = 1, #foeList do
+    if foeList[k] == self then
+      self.team = 1 + (k % 2)      -- the TEAMS game mode: half of the soldiers are blue, half red
+      -- the number of soldiers of this game (set in the menu at the start): the others are taken out
+      if game ~= nil and game.bots ~= nil and k > game.bots then removeMe() end
+    end
+  end
   home = { x = self.x, z = self.z }
   findParts()
   deadT = -1
@@ -6996,22 +7136,43 @@ function botBulletVsVehicles(b, ox, oy, oz)
 end
 
 -- a bullet hurts the player: the armor takes a part of it (helmet = head, vest = chest and stomach, boots = legs) and wears out
--- the one he fights: you, or in the BATTLE ROYALE game mode also the nearest other soldier (a soldier is not shy to shoot another soldier)
+-- the one he fights: you, or (game modes ROYALE, TEAMS, FREE) also the nearest other soldier. In TEAMS mode only the other team is an enemy.
+-- foeOk tells if there is somebody to fight at all.
+TEAMCOL = { { 0.25, 0.55, 1 }, { 1, 0.3, 0.25 } }
+
+-- this soldier does not play in this game: he and all his parts disappear
+function removeMe()
+  removed = true
+  self.dead = true
+  self.hp = 0
+  self.collider = 0
+  self.opacity = 0
+  local kids = descendants(self)
+  for i = 1, #kids do destroy(kids[i]) end
+  self.y = -300
+end
+
 function pickFoe()
+  local gm = 0
+  if game ~= nil then gm = game.mode end
+  local tm = gm == 2
   local best, bd = player, 1e9
-  if not player.dead then
+  foeOk = false
+  if not player.dead and not (tm and player.team == self.team) then
     local px, pz = player.x - self.x, player.z - self.z
     bd = math.sqrt(px * px + pz * pz)
+    foeOk = true
   end
-  if game ~= nil and game.mode == 0 and foeList ~= nil then
+  if gm ~= 1 and foeList ~= nil then
     for k = 1, #foeList do
       local e = foeList[k]
-      if e ~= nil and e ~= self and not e.dead and e.hp > 0 then
+      if e ~= nil and e ~= self and not e.dead and e.hp > 0 and not (tm and e.team == self.team) then
         local ex, ez = e.x - self.x, e.z - self.z
         local ed = math.sqrt(ex * ex + ez * ez)
         if ed < bd then
           best = e
           bd = ed
+          foeOk = true
         end
       end
     end
@@ -7074,7 +7235,7 @@ function updateBullets(dt)
       end
     end
     local pHit, pT, pMul, pZone = false, 2, 1, "chest"
-    if not gone and not player.dead then
+    if not gone and not player.dead and not (game ~= nil and game.mode == 2 and player.team == self.team) then
       local ex, ez = b.x - ox, b.z - oz
       local t = ((player.x - ox) * ex + (player.z - oz) * ez) / (ex * ex + ez * ez + 0.0001)
       if t < 0 then t = 0 elseif t > 1 then t = 1 end
@@ -7087,12 +7248,12 @@ function updateBullets(dt)
       end
     end
     local bHit, bT, bVic, bMul = false, 2, nil, 1
-    if not gone and not b.rocket and foeList ~= nil and game ~= nil and game.mode == 0 then
+    if not gone and not b.rocket and foeList ~= nil and game ~= nil and game.mode ~= 1 then
       local ex, ez = b.x - ox, b.z - oz
       local el = ex * ex + ez * ez + 0.0001
       for k = 1, #foeList do
         local e = foeList[k]
-        if e ~= nil and e ~= self and not e.dead and e.hp > 0 and not e.swim then
+        if e ~= nil and e ~= self and not e.dead and e.hp > 0 and not e.swim and not (game.mode == 2 and e.team == self.team) then
           local t = ((e.x - ox) * ex + (e.z - oz) * ez) / el
           if t < 0 then t = 0 elseif t > 1 then t = 1 end
           if t < bT then
@@ -7166,6 +7327,7 @@ function updateBullets(dt)
 end
 
 function update(dt)
+  if removed then return end      -- not in this game
   updateFx(dt)
   updateNades(dt)
   if self.hp <= 0 or self.dead then
@@ -7174,6 +7336,10 @@ function update(dt)
       deadG = groundHeight(self.x, self.z)
       self.dead = true
       self.collider = 0
+      if marker ~= nil then
+        destroy(marker)
+        marker = nil
+      end
       for i = 1, #bullets do destroy(bullets[i]) end
       bullets = {}
       dropCrate()
@@ -7195,6 +7361,27 @@ function update(dt)
   self.swim = swimming      -- the player's bullets are easier to land on a swimmer (most of him is under the water)
 
   foeT = foeT - dt
+  -- the coloured mark above the head in the TEAMS game mode
+  if marker == nil and game ~= nil and game.mode == 2 and not self.dead then
+    local okm, mk = pcall(spawn, "cube", self.x, self.y + 1.4, self.z)
+    if okm then
+      local tc = TEAMCOL[self.team or 1]
+      mk.sx = 0.22
+      mk.sy = 0.22
+      mk.sz = 0.22
+      mk.r = tc[1]
+      mk.g = tc[2]
+      mk.b = tc[3]
+      mk.emit = 1
+      mk.shadow = false
+      mk.collider = 0
+      attach(mk, self, 0, 1.25, 0)
+      marker = mk
+    end
+  elseif marker ~= nil and (self.dead or game == nil or game.mode ~= 2) then
+    destroy(marker)
+    marker = nil
+  end
   if foe == nil or foeT <= 0 or foe.dead or (foe ~= player and foe.hp <= 0) then
     foeT = 0.3 + math.random() * 0.2
     foe = pickFoe()
@@ -7223,7 +7410,7 @@ function update(dt)
     local tzd = math.sqrt(tzx * tzx + tzz * tzz) + 0.001
     mx, mz = tzx / tzd, tzz / tzd
     self.ry = math.deg(math.atan2(-mx, -mz))
-  elseif (not foe.dead) and d < fightR and hasAmmo() and not blind then
+  elseif (not foe.dead) and foeOk and d < fightR and hasAmmo() and not blind then
     -- fight: keep the distance of the gun in his hands, strafe, shoot in bursts
     aiming = (not swimming) and reloadT <= 0 and swapT <= 0      -- the gun comes down while he reloads or changes the gun
     self.ry = math.deg(math.atan2(-dx, -dz))
@@ -9068,6 +9255,26 @@ function start()
 end
 
 function update(dt)
+  -- FREE FIGHT game mode: no storm at all
+  if game ~= nil and game.mode == 3 then
+    if not noStorm then
+      noStorm = true
+      for i = 1, #posts do posts[i].opacity = 0 end
+      lastOp = -1
+    end
+    self.state = "no storm"
+    self.timeLeft = 0
+    self.dps = 0
+    self.radius = 100000
+    self.nextX = nil
+    self.nextZ = nil
+    self.nextR = nil
+    return
+  end
+  if noStorm then
+    noStorm = false
+    lastOp = nil
+  end
   -- in a multiplayer game the storm of the host is the storm of everybody: this phone only copies it
   local follow = net ~= nil and net.active and not net.isHost and self.netOn == true
   if follow then

@@ -24,6 +24,13 @@ object GameSettings {
     @Volatile var serverUrl = ""
     @Volatile var roomCode = ""
     @Volatile var onlineMode = 0
+    /** the game mode from the menu at the start: 0 = ROYALE (the soldiers also shoot at each other), 1 = HUNT (they only hunt you), 2 = TEAMS (blue against red), 3 = FREE FIGHT (like ROYALE, no blue zone) */
+    @Volatile var gameMode = 0
+    /** how many computer soldiers play (from the menu at the start); botMax = how many the scene has */
+    @Volatile var botCount = 999
+    /** coming back after dying (from the menu at the start): 0 = off, 1 = 3 times, 2 = always */
+    @Volatile var revive = 0
+    @Volatile var botMax = 0
     /** the settings screen is open: the game stands still */
     @Volatile var paused = false
 
@@ -54,6 +61,9 @@ object GameSettings {
         serverUrl = sp.getString("serverUrl", "") ?: ""
         roomCode = sp.getString("roomCode", "") ?: ""
         onlineMode = sp.getInt("onlineMode", 0).coerceIn(0, 1)
+        gameMode = sp.getInt("gameMode", 0).coerceIn(0, 3)
+        botCount = sp.getInt("botCount", 999)
+        revive = sp.getInt("revive", 0).coerceIn(0, 2)
         layout.clear()
         val text = sp.getString("layout", "") ?: ""
         for (part in text.split(";")) {
@@ -78,7 +88,7 @@ object GameSettings {
             .putBoolean("shadows", shadows).putInt("viewLevel", viewLevel)
             .putFloat("btnScale", btnScale).putFloat("btnOpacity", btnOpacity)
             .putString("layout", sb.toString())
-            .putString("serverUrl", serverUrl).putString("roomCode", roomCode).putInt("onlineMode", onlineMode)
+            .putString("serverUrl", serverUrl).putString("roomCode", roomCode).putInt("onlineMode", onlineMode).putInt("gameMode", gameMode).putInt("botCount", botCount).putInt("revive", revive)
             .apply()
     }
 }

@@ -188,6 +188,8 @@ class ScriptEngine(private val scene: Scene, private val log: (String) -> Unit) 
     // ---- multiplayer on the same Wi-Fi: net.send(text), net.sendR(text) (must arrive), net.recv() = the messages "id|text" that came;
     // and the fields net.active, net.isHost, net.id, net.seed, net.players (see Lan.kt)
     private val netTable = LuaTable()
+    /** game.mode = the game mode chosen in the menu at the start (0 = BATTLE ROYALE, 1 = HUNT) */
+    private val gameTable = LuaTable()
     private val netSendFn = object : VarArgFunction() {
         override fun invoke(args: Varargs): Varargs { Lan.send(args.arg(1).tojstring()); return LuaValue.NONE }
     }
@@ -214,6 +216,9 @@ class ScriptEngine(private val scene: Scene, private val log: (String) -> Unit) 
         netTable.set("id", LuaValue.valueOf(Lan.myId))
         netTable.set("seed", LuaValue.valueOf(Lan.seed))
         netTable.set("players", LuaValue.valueOf(Lan.players()))
+        gameTable.set("mode", LuaValue.valueOf(GameSettings.gameMode))
+        gameTable.set("revive", LuaValue.valueOf(when (GameSettings.revive) { 0 -> 0; 1 -> 3; else -> 99 }))
+        gameTable.set("bots", LuaValue.valueOf(if (GameSettings.botMax > 0) minOf(GameSettings.botCount, GameSettings.botMax) else 999))
     }
 
     private val stopMusicFn = object : VarArgFunction() {
@@ -331,6 +336,28 @@ class ScriptEngine(private val scene: Scene, private val log: (String) -> Unit) 
             c.parentId = Rig.ensureUid(par)
             c.rel = rel
             return LuaValue.NIL
+        }
+    }
+
+    /** descendants(obj) = a list of everything that is fastened to the object (a soldier: all his parts), at any depth. */
+    private val descendantsFn = object : OneArgFunction() {
+        override fun call(arg: LuaValue): LuaValue {
+            val src = tableOwner[arg.checktable()] ?: return LuaTable()
+            val list = ArrayList<SceneObject>()
+            list.add(src)
+            var i = 0
+            while (i < list.size && list.size < 200) {
+                val u = Rig.ensureUid(list[i])
+                for (o in scene.objects) if (o.parentId == u && !list.contains(o)) list.add(o)
+                i++
+            }
+            val out = LuaTable()
+            var n = 1
+            for (j in 1 until list.size) {
+                val t = tables[list[j]] ?: continue
+                out.set(n++, t)
+            }
+            return out
         }
     }
 
@@ -823,11 +850,13 @@ class ScriptEngine(private val scene: Scene, private val log: (String) -> Unit) 
                 g.set("camera", camera)
                 g.set("find", findFn)
                 g.set("net", netTable)
+                g.set("game", gameTable)
                 g.set("findAll", findAllFn)
                 g.set("spawn", spawnFn)
                 g.set("cloneRig", cloneRigFn)
                 g.set("attach", attachFn)
                 g.set("detach", detachFn)
+                g.set("descendants", descendantsFn)
                 g.set("groundHeight", groundFn)
                 g.set("waterHeight", waterFn)
                 g.set("destroy", destroyFn)

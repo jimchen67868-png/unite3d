@@ -25,7 +25,7 @@ class SettingsView(ctx: Context) : View(ctx) {
 
     private var open = false
     private var tab = 0
-    private val tabNames = arrayOf("SOUND", "SENS.", "GRAPHICS", "CONTROLS", "ONLINE")
+    private val tabNames = arrayOf("SOUND", "SENS.", "GRAPHICS", "CONTROLS", "ONLINE", "MODE")
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.DEFAULT_BOLD }
     private val rect = RectF()
@@ -39,7 +39,7 @@ class SettingsView(ctx: Context) : View(ctx) {
 
     // the panel is made in a 150 x 112 box and scaled to the screen
     private val closeR = RectF(136f, 3f, 147f, 14f)
-    private fun tabR(i: Int) = RectF(6f + i * 28.6f, 17f, 6f + i * 28.6f + 27.4f, 27f)
+    private fun tabR(i: Int) = RectF(6f + i * 23.8f, 17f, 6f + i * 23.8f + 22.8f, 27f)
 
     private class Item(val kind: Int, val label: String, val y: Float) {
         var min = 0f
@@ -48,6 +48,7 @@ class SettingsView(ctx: Context) : View(ctx) {
         var set: (Float) -> Unit = { }
         var opts: Array<String> = emptyArray()
         var action: () -> Unit = { }
+        var count = false      // a slider that counts things (shows 12, not 80%)
         val h: Float get() = when (kind) { 0 -> 19f; 1 -> 15f; 2 -> 24f; 3 -> 14f; else -> 9f }
     }
 
@@ -75,8 +76,8 @@ class SettingsView(ctx: Context) : View(ctx) {
         val l = ArrayList<Item>()
         var y = 33f
         fun add(m: Item) { l.add(m); y += m.h }
-        fun slider(label: String, mn: Float, mx: Float, g: () -> Float, s: (Float) -> Unit) {
-            val m = Item(0, label, y); m.min = mn; m.max = mx; m.get = g; m.set = s; add(m)
+        fun slider(label: String, mn: Float, mx: Float, g: () -> Float, s: (Float) -> Unit, count: Boolean = false) {
+            val m = Item(0, label, y); m.min = mn; m.max = mx; m.get = g; m.set = s; m.count = count; add(m)
         }
         fun toggle(label: String, g: () -> Float, s: (Float) -> Unit) {
             val m = Item(1, label, y); m.get = g; m.set = s; add(m)
@@ -103,6 +104,24 @@ class SettingsView(ctx: Context) : View(ctx) {
                 toggle("Shadows", { if (GameSettings.shadows) 1f else 0f }, { GameSettings.shadows = it > 0.5f })
                 seg("View distance", arrayOf("LOW", "MEDIUM", "HIGH", "ULTRA"), { GameSettings.viewLevel.toFloat() }, { GameSettings.viewLevel = it.toInt() })
                 hint("Less shadow and a shorter view distance = more fps.")
+            }
+            5 -> {
+                seg("Game mode", arrayOf("ROYALE", "HUNT", "TEAMS", "FREE"), { GameSettings.gameMode.toFloat() }, { GameSettings.gameMode = it.toInt() })
+                when (GameSettings.gameMode) {
+                    0 -> hint("ROYALE: all against all. The blue zone shrinks.")
+                    1 -> hint("HUNT: the soldiers only hunt you.")
+                    2 -> hint("TEAMS: blue against red. You are on the blue team.")
+                    else -> hint("FREE FIGHT: like ROYALE, but with no blue zone.")
+                }
+                if (GameSettings.botMax > 0) {
+                    slider("Soldiers in this game", 0f, GameSettings.botMax.toFloat(), { GameSettings.botCount.coerceAtMost(GameSettings.botMax).toFloat() }, { GameSettings.botCount = (it + 0.5f).toInt() }, true)
+                }
+                button(when (GameSettings.revive) { 0 -> "REVIVE: OFF   (tap to change)"; 1 -> "REVIVE: 3 TIMES   (tap to change)"; else -> "REVIVE: ALWAYS   (tap to change)" }) {
+                    GameSettings.revive = (GameSettings.revive + 1) % 3
+                    GameSettings.save(context)
+                    invalidate()
+                }
+                button("START THE GAME") { setOpen(false) }
             }
             4 -> {
                 // multiplayer: on the same Wi-Fi or hotspot, or on the internet through the relay server (both need the same game)
@@ -208,6 +227,13 @@ class SettingsView(ctx: Context) : View(ctx) {
         if (!open && !GameSettings.layoutMode) setOpen(true)
     }
 
+    /** the menu at the start of a game: the panel opens on the MODE tab (the game waits until START THE GAME is tapped) */
+    fun openMode() {
+        bringToFront()
+        tab = 5
+        if (!open && !GameSettings.layoutMode) setOpen(true) else invalidate()
+    }
+
     // ---------- the panel ----------
     private fun drawPanel(c: Canvas) {
         p.style = Paint.Style.FILL
@@ -222,7 +248,7 @@ class SettingsView(ctx: Context) : View(ctx) {
         text(c, "SETTINGS", 6f, 12f, 7f, 0xFFFFFFFF.toInt())
         box(c, closeR, 0xFF2A323B.toInt(), 0xFF566270.toInt(), 0.5f)
         text(c, "X", (closeR.left + closeR.right) / 2f, closeR.bottom - 3f, 6f, 0xFFFFFFFF.toInt(), Paint.Align.CENTER)
-        for (i in 0 until 5) {
+        for (i in 0 until 6) {
             val r = tabR(i)
             val on = i == tab
             box(c, r, if (on) 0xFF2A2418.toInt() else 0xFF1E252D.toInt(), if (on) 0xFFF5A623.toInt() else 0xFF3A424C.toInt(), if (on) 1f else 0.5f)
@@ -234,7 +260,7 @@ class SettingsView(ctx: Context) : View(ctx) {
                     val v = m.get()
                     val k = ((v - m.min) / (m.max - m.min)).coerceIn(0f, 1f)
                     text(c, m.label, 8f, m.y + 5f, 4.4f, 0xFFFFFFFF.toInt())
-                    text(c, "${(v * 100f + 0.5f).toInt()}%", 142f, m.y + 5f, 4.6f, 0xFFF5A623.toInt(), Paint.Align.RIGHT)
+                    text(c, if (m.count) "${(v + 0.5f).toInt()}" else "${(v * 100f + 0.5f).toInt()}%", 142f, m.y + 5f, 4.6f, 0xFFF5A623.toInt(), Paint.Align.RIGHT)
                     rect.set(8f, m.y + 9f, 142f, m.y + 12f)
                     box(c, rect, 0xFF2A323B.toInt(), 0, 0f)
                     rect.set(8f, m.y + 9f, 8f + 134f * k, m.y + 12f)
@@ -275,7 +301,7 @@ class SettingsView(ctx: Context) : View(ctx) {
     private fun hitKey(x: Float, y: Float): String? {
         if (closeR.contains(x, y)) return "close"
         if (x < 0f || y < 0f || x > 150f || y > 112f) return "out"
-        for (i in 0 until 5) if (tabR(i).contains(x, y)) return "tab$i"
+        for (i in 0 until 6) if (tabR(i).contains(x, y)) return "tab$i"
         for ((idx, m) in items().withIndex()) {
             when (m.kind) {
                 0 -> if (sliderR(m).contains(x, y)) return "sl$idx"
