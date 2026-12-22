@@ -236,6 +236,9 @@ function start()
   self.dead = false
   self.vy = 0
   self.reserveAdd = 0
+  self.kills = 0
+  self.lastBotHit = nil
+  goalDone = false
   livesLeft = 0      -- how often you may come back after dying (the game menu at the start)
   if game ~= nil and game.revive ~= nil then livesLeft = game.revive end
   fx = {}
@@ -476,6 +479,8 @@ function revivePlayer()
   lastHp = 100
   deadT = 0
   mpDeadSent = false
+  self.lastBotHit = nil
+  lastHitBy = 0
   self.rx = 0
   stance = 0
   giveStartKit()
@@ -593,6 +598,8 @@ function punch()
         local dot = (dx * fx + dz * fz) / math.max(d, 0.01)
         if dot > 0.55 or d < 0.7 then
           e.hp = e.hp - 24
+          e.lastAttacker = nil
+          e.hitByPlayer = true
           if e.hp <= 0 then camera.hit = 2 else camera.hit = 1 end
           if e.hp <= 0 then log("Knocked out an enemy!  " .. countAlive() .. " left") end
           break
@@ -967,6 +974,64 @@ function spawnDrop(key, m)
   local w = WEAPONS[key]
   local c = ACOL[w.ammo]
   placeDrop("weapon", key, m, 0.16, 0.12, 0.9 * w.len, c[1], c[2], c[3])
+end
+
+-- the first to N kills wins (an option of the game menu at the start)
+function killGoal()
+  if game ~= nil and game.killGoal ~= nil then return game.killGoal end
+  return 0
+end
+
+function scoreText()
+  local g = killGoal()
+  if g <= 0 then return "" end
+  return "   Kills " .. (self.kills or 0) .. "/" .. g
+end
+
+function checkKillGoal()
+  local g = killGoal()
+  if g <= 0 or goalDone then return end
+  local winner, mine = nil, false
+  if teamMode() then
+    local t = { 0, 0 }
+    local mt = myTeam()
+    t[mt] = t[mt] + (self.kills or 0)
+    for id, r in pairs(remotes) do
+      local tm = teamOfId(id)
+      t[tm] = t[tm] + (r.kills or 0)
+    end
+    for k = 1, NBOTS do
+      local e = bots[k]
+      if e ~= nil and e.team ~= nil then t[e.team] = t[e.team] + (e.kills or 0) end
+    end
+    for tm = 1, 2 do
+      if t[tm] >= g then
+        winner = "The " .. (tm == 1 and "BLUE" or "RED") .. " team"
+        mine = tm == mt
+      end
+    end
+  else
+    if (self.kills or 0) >= g then
+      winner = "You"
+      mine = true
+    end
+    for id, r in pairs(remotes) do
+      if (r.kills or 0) >= g then winner = "Player " .. id end
+    end
+    for k = 1, NBOTS do
+      local e = bots[k]
+      if e ~= nil and (e.kills or 0) >= g then winner = "A soldier" end
+    end
+  end
+  if winner ~= nil then
+    goalDone = true
+    over = true
+    if mine then
+      log("YOU WIN!  " .. winner .. " reached " .. g .. " kills.")
+    else
+      log("GAME OVER!  " .. winner .. " reached " .. g .. " kills.")
+    end
+  end
 end
 
 -- a player who dies leaves what he carries on the ground, in a pile where he fell (the others see it and can take it)
@@ -1939,6 +2004,7 @@ function takeNetHit(dmg, zn, fromId)
   end
   self.hp = self.hp - dmg * (1 - red)
   lastHitBy = fromId
+  self.lastBotHit = nil
 end
 
 MP_WKEYS = { "rifle", "smg", "pistol", "shotgun", "sniper", "rocket", "akm", "sks", "uzi", "lmg", "s686" }
@@ -2135,6 +2201,11 @@ function mpHandle(m)
     local r = remotes[id]
     if r ~= nil then r.alive = false end
     local killer = tonumber(f[1]) or 0
+    if killer == net.id then
+      self.kills = (self.kills or 0) + 1
+    elseif killer ~= 0 and remotes[killer] ~= nil then
+      remotes[killer].kills = (remotes[killer].kills or 0) + 1
+    end
     if killer == net.id then
       log("You killed player " .. id .. "!")
     elseif killer ~= 0 then
@@ -3193,7 +3264,7 @@ function countAlive()
   local mt = myTeam()
   for k = 1, NBOTS do
     local e = bots[k]
-    if e ~= nil and not e.dead and e.hp > 0 and not (tm and e.team == mt) then n = n + 1 end
+    if e ~= nil and ((not e.dead and e.hp > 0) or (e.dead and (e.botLives or 0) > 0)) and not (tm and e.team == mt) then n = n + 1 end
   end
   return n
 end
@@ -4131,6 +4202,8 @@ function updateBullets(dt)
             if zone == "head" then red = e.redHead or 0 elseif zone == "chest" or zone == "stomach" then red = e.redBody or 0 end
             dmg = dmg * (1 - red)
             e.hp = e.hp - dmg
+            e.lastAttacker = nil
+            e.hitByPlayer = true
             camera.hit = (head or e.hp <= 0) and 2 or 1
             playSound("hit", 0.7, head and 1.4 or 1)
             botHit = true
@@ -4833,6 +4906,8 @@ function updateBurning(dt)
         e.burnT = e.burnT - dt
         if tick then
           e.hp = e.hp - BURN_TICK
+          e.lastAttacker = nil
+          e.hitByPlayer = true
           if e.hp <= 0 then
             camera.hit = 2
             log("Enemy burned!  " .. countAlive() .. " left")
@@ -4884,6 +4959,8 @@ function updateFires(dt)
           local dx, dz = e.x - f.x, e.z - f.z
           if dx * dx + dz * dz < 11 and math.abs(e.y - f.y) < 3 then
             e.hp = e.hp - 9
+            e.lastAttacker = nil
+            e.hitByPlayer = true
             e.burnT = BURN_TIME
             camera.hit = (e.hp <= 0) and 2 or 1
             if e.hp <= 0 then log("Enemy burned!  " .. countAlive() .. " left") end
@@ -5142,6 +5219,13 @@ function explode(x, y, z, R, dmgB, dmgP, fromBot)
         -- cover: a wall between the blast and the body (feet-high or head-high line) takes most of it
         if not (lineClear(x, y + 0.5, z, e.x, e.y, e.z) or lineClear(x, y + 0.5, z, e.x, e.y + 0.6, e.z)) then dmg = dmg * 0.25 end
         e.hp = e.hp - dmg
+        if not fromBot then
+          e.lastAttacker = nil
+          e.hitByPlayer = true
+        elseif blastBy ~= nil and blastBy ~= e then
+          e.lastAttacker = blastBy
+          e.hitByPlayer = false
+        end
         camera.hit = (e.hp <= 0) and 2 or 1
         if e.hp <= 0 then
           log("Enemy blown up!  " .. countAlive() .. " left")
@@ -5160,6 +5244,7 @@ function explode(x, y, z, R, dmgB, dmgP, fromBot)
     local dmg = dmgP * fall
     if not lineClear(x, y + 0.5, z, self.x, self.y, self.z) then dmg = dmg * 0.25 end
     self.hp = self.hp - dmg
+    if fromBot and blastBy ~= nil then self.lastBotHit = blastBy end
     log("The blast hit you!  HP " .. math.max(0, math.floor(self.hp)))
   end
   blastFx(x, y, z)
@@ -5191,8 +5276,14 @@ function processBotQueues()
   local q = self.blastQ
   if q ~= nil and q ~= "" then
     self.blastQ = ""
-    for x, y, z, R, dB, dP in string.gmatch(q, "([^,;]+),([^,;]+),([^,;]+),([^,;]+),([^,;]+),([^,;]+);") do
-      explode(tonumber(x), tonumber(y), tonumber(z), tonumber(R), tonumber(dB), tonumber(dP), true)
+    for entry in string.gmatch(q, "([^;]+);") do
+      local f = {}
+      for v in string.gmatch(entry, "[^,]+") do f[#f + 1] = v end
+      if #f >= 6 then
+        blastBy = bots[tonumber(f[7] or "") or 0]      -- the soldier who threw or fired it (if the note tells), for the kill count
+        explode(tonumber(f[1]), tonumber(f[2]), tonumber(f[3]), tonumber(f[4]), tonumber(f[5]), tonumber(f[6]), true)
+        blastBy = nil
+      end
     end
   end
   q = self.vehQ
@@ -5697,6 +5788,7 @@ function update(dt)
   updateCameraArm(dt)
   updateMultiplayer(dt)
   self.team = myTeam()      -- the soldiers of the other team read this
+  checkKillGoal()
   updateSmoke(dt)
   updateFires(dt)
   updateFlash(dt)
@@ -6033,6 +6125,14 @@ function update(dt)
   end
   lastHp = self.hp
   if self.hp <= 0 then
+    if not self.dead then
+      -- the kill goes to the one who hurt me last (a soldier, or another player)
+      if self.lastBotHit ~= nil then
+        self.lastBotHit.kills = (self.lastBotHit.kills or 0) + 1
+      elseif mpOn and lastHitBy ~= nil and lastHitBy > 0 and remotes[lastHitBy] ~= nil then
+        remotes[lastHitBy].kills = (remotes[lastHitBy].kills or 0) + 1
+      end
+    end
     self.dead = true
     if mpOn and not mpDeadSent then
       mpDeadSent = true
@@ -6057,7 +6157,7 @@ function update(dt)
   statT = statT - dt
   if statT <= 0 and not over then
     statT = 8
-    log("HP " .. math.floor(self.hp) .. "   " .. W.name .. " " .. mag .. "/" .. reserve .. "   Grenades " .. grenades .. " Smoke " .. smokes .. " Fire " .. fires .. "   Medkits " .. medkits .. "   Flash " .. flashes .. "  Pain " .. painkillers .. " (boost " .. math.floor(boost) .. ")   Armor " .. armorText() .. "   Enemies " .. countAlive() .. mpText() .. "   " .. zoneText())
+    log("HP " .. math.floor(self.hp) .. "   " .. W.name .. " " .. mag .. "/" .. reserve .. "   Grenades " .. grenades .. " Smoke " .. smokes .. " Fire " .. fires .. "   Medkits " .. medkits .. "   Flash " .. flashes .. "  Pain " .. painkillers .. " (boost " .. math.floor(boost) .. ")   Armor " .. armorText() .. "   Enemies " .. countAlive() .. mpText() .. scoreText() .. "   " .. zoneText())
   end
 end
 """
@@ -6368,6 +6468,13 @@ function start()
   self.hp = 60
   self.dead = false
   self.vy = 0
+  if botLives == nil then
+    -- how often this soldier comes back after dying (the game menu at the start)
+    botLives = 0
+    if game ~= nil and game.revive ~= nil then botLives = game.revive end
+    colOrig = self.collider
+  end
+  self.botLives = botLives
   -- what this soldier carries: it is dropped in a loot crate when he dies
   loot = { med = 0, gren = 0, a556 = 0, a9 = 0, g12 = 0, a762 = 0, aRkt = 0, att = 0, weapon = "rifle", name = "M416" }
   local wr = math.random()
@@ -6458,6 +6565,7 @@ function start()
   removed = false
   for k = 1, #foeList do
     if foeList[k] == self then
+      myIdx = k
       self.team = 1 + (k % 2)      -- the TEAMS game mode: half of the soldiers are blue, half red
       -- the number of soldiers of this game (set in the menu at the start): the others are taken out
       if game ~= nil and game.bots ~= nil and k > game.bots then removeMe() end
@@ -6987,7 +7095,7 @@ end
 
 -- a blast (rocket or grenade): the player script makes the real one (flash, fire ball, smoke, damage to the player and the vehicles)
 function sendBlast(x, y, z, R, dmgB, dmgP)
-  player.blastQ = (player.blastQ or "") .. r2(x) .. "," .. r2(y) .. "," .. r2(z) .. "," .. R .. "," .. dmgB .. "," .. r2(dmgP) .. ";"
+  player.blastQ = (player.blastQ or "") .. r2(x) .. "," .. r2(y) .. "," .. r2(z) .. "," .. R .. "," .. dmgB .. "," .. r2(dmgP) .. "," .. (myIdx or 0) .. ";"
 end
 
 -- where a bullet landed: the player script makes the same dust, chips, sparks and holes as for its own bullets
@@ -7140,9 +7248,33 @@ end
 -- foeOk tells if there is somebody to fight at all.
 TEAMCOL = { { 0.25, 0.55, 1 }, { 1, 0.3, 0.25 } }
 
+-- he comes back: new health, a new weapon and armor (start() rolls them), and a place near where he began
+function reviveMe()
+  botLives = botLives - 1
+  if crate ~= nil then destroy(crate) end
+  for i = 1, #fx do destroy(fx[i]) end
+  for i = 1, #nades do destroy(nades[i]) end
+  local hx, hz = home.x, home.z
+  local nx = hx + (math.random() - 0.5) * 24
+  local nz = hz + (math.random() - 0.5) * 24
+  self.x = nx
+  self.z = nz
+  self.y = groundHeight(nx, nz) + 1.2
+  self.vy = 0
+  self.rx = 0
+  self.collider = colOrig or 1
+  start()
+  home = { x = hx, z = hz }
+  self.botLives = botLives
+  self.lastAttacker = nil
+  self.hitByPlayer = false
+end
+
 -- this soldier does not play in this game: he and all his parts disappear
 function removeMe()
   removed = true
+  botLives = 0
+  self.botLives = 0
   self.dead = true
   self.hp = 0
   self.collider = 0
@@ -7181,6 +7313,7 @@ function pickFoe()
 end
 
 function hurtPlayerBullet(dmg, zone)
+  player.lastBotHit = self      -- he gets the kill if you die now (the first-to-kills game)
   local red = 0
   local wf = nil
   if zone == "head" then
@@ -7276,6 +7409,8 @@ function updateBullets(dt)
       vHit = false
       b.x, b.y, b.z = ox + (b.x - ox) * bT, oy + (b.y - oy) * bT, oz + (b.z - oz) * bT
       bVic.hp = bVic.hp - (b.dmg or DMG) * bMul * botFall(b)
+      bVic.lastAttacker = self
+      bVic.hitByPlayer = false
     end
     if vHit or pHit then
       gone = true
@@ -7336,6 +7471,14 @@ function update(dt)
       deadG = groundHeight(self.x, self.z)
       self.dead = true
       self.collider = 0
+      -- the kill is counted for the one who hurt him last
+      if self.lastAttacker ~= nil then
+        self.lastAttacker.kills = (self.lastAttacker.kills or 0) + 1
+      elseif self.hitByPlayer then
+        player.kills = (player.kills or 0) + 1
+      end
+      self.lastAttacker = nil
+      self.hitByPlayer = false
       if marker ~= nil then
         destroy(marker)
         marker = nil
@@ -7347,8 +7490,14 @@ function update(dt)
     deadT = deadT + dt
     fallPose(deadT, deadG)
     updateCrate(dt)
-    if looted and deadT > lootT + 2 and not busy() then removeBody() end
-    if deadT > 45 then removeBody() end
+    if (botLives or 0) > 0 and deadT > 8 then
+      reviveMe()
+      return
+    end
+    if (botLives or 0) <= 0 then
+      if looted and deadT > lootT + 2 and not busy() then removeBody() end
+      if deadT > 45 then removeBody() end
+    end
     return
   end
 
