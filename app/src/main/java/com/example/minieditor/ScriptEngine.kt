@@ -217,7 +217,9 @@ class ScriptEngine(private val scene: Scene, private val log: (String) -> Unit) 
         netTable.set("seed", LuaValue.valueOf(Lan.seed))
         netTable.set("players", LuaValue.valueOf(Lan.players()))
         gameTable.set("mode", LuaValue.valueOf(GameSettings.gameMode))
+        gameTable.set("puppet", LuaValue.valueOf(Lan.active && !Lan.isHost))      // in a multiplayer game the host runs the soldiers, the other phones only show them
         gameTable.set("revive", LuaValue.valueOf(when (GameSettings.revive) { 0 -> 0; 1 -> 3; else -> 99 }))
+        gameTable.set("killGoal", LuaValue.valueOf(when (GameSettings.killGoal) { 0 -> 0; 1 -> 10; 2 -> 20; else -> 50 }))
         gameTable.set("bots", LuaValue.valueOf(if (GameSettings.botMax > 0) minOf(GameSettings.botCount, GameSettings.botMax) else 999))
     }
 

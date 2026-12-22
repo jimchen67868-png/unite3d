@@ -239,8 +239,7 @@ function start()
   self.kills = 0
   self.lastBotHit = nil
   goalDone = false
-  livesLeft = 0      -- how often you may come back after dying (the game menu at the start)
-  if game ~= nil and game.revive ~= nil then livesLeft = game.revive end
+  usedLives = 0
   fx = {}
   decals = {}
   decalT = 0
@@ -450,9 +449,16 @@ function giveStartKit()
   publishArmor()
 end
 
+-- how often you may still come back after dying: the number of the game menu (read now, not at the start of the scripts) minus the times you came back
+function livesLeft()
+  local r = 0
+  if game ~= nil and game.revive ~= nil then r = game.revive end
+  return math.max(0, r - (usedLives or 0))
+end
+
 -- you come back after dying: a new place in the safe area, full health, the start kit
 function revivePlayer()
-  livesLeft = livesLeft - 1
+  usedLives = (usedLives or 0) + 1
   local cx, cz, cr = self.x, self.z, 60
   if zone ~= nil and zone.radius ~= nil and zone.radius < 90000 and zone.x ~= nil then
     cx, cz, cr = zone.x, zone.z, zone.radius * 0.8
@@ -484,8 +490,8 @@ function revivePlayer()
   self.rx = 0
   stance = 0
   giveStartKit()
-  if livesLeft < 90 then
-    log("You are back! Revives left: " .. livesLeft)
+  if livesLeft() < 90 then
+    log("You are back! Revives left: " .. livesLeft())
   else
     log("You are back!")
   end
@@ -1852,6 +1858,40 @@ function remoteTaken(f)
   end
 end
 
+-- the host tells where its soldiers are: this phone only shows them
+function remoteBots(f)
+  local n = tonumber(f[1]) or 0
+  local box = self.mpBots
+  if box == nil then
+    box = {}
+    self.mpBots = box
+  end
+  self.mpBotsSeen = true
+  local now = time or 0
+  for i = 2, #f do
+    local v = {}
+    for x in string.gmatch(f[i], "[^:]+") do v[#v + 1] = tonumber(x) or 0 end
+    if #v >= 8 then
+      local k = math.floor(v[1])
+      local old = box[k]
+      local rec = { x = v[2], y = v[3], z = v[4], ry = v[5], spd = v[7], w = math.max(1, math.floor(v[8])), n = n, last = now, vx = 0, vz = 0 }
+      local st = math.floor(v[6])
+      rec.alive = st % 2 == 1
+      rec.swim = math.floor(st / 2) % 2 == 1
+      rec.aim = math.floor(st / 4) % 2 == 1
+      rec.gone = math.floor(st / 8) % 2 == 1
+      if old ~= nil then
+        local dtp = now - old.last
+        if dtp > 0.03 and dtp < 0.6 then
+          rec.vx = math.max(-12, math.min(12, (rec.x - old.x) / dtp))
+          rec.vz = math.max(-12, math.min(12, (rec.z - old.z) / dtp))
+        end
+      end
+      box[k] = rec
+    end
+  end
+end
+
 -- the shell of the tank of another player: it flies like yours (it ends where the blast of his phone comes)
 function remoteShell(f)
   local x, y, z = tonumber(f[1]), tonumber(f[2]), tonumber(f[3])
@@ -2188,6 +2228,8 @@ function mpHandle(m)
     mpSafe(remoteGrenade, f)
   elseif kind == "K" then
     mpSafe(remoteShell, f)
+  elseif kind == "B" then
+    if id == 1 then mpSafe(remoteBots, f) end
   elseif kind == "O" then
     local dd = doors[tonumber(f[1]) or 0]
     if dd ~= nil then dd.rset = tonumber(f[2]) or 0 end
@@ -2275,15 +2317,7 @@ function startMultiplayer()
   mpSeen = 0
   mpSendT = 0
   mpZoneT = 0
-  -- the soldiers of this phone are not part of the shared game: take them away
-  for k = 1, NBOTS do
-    local e = bots[k]
-    if e ~= nil then
-      mpRemoveParts(e.name, e)
-      destroy(e)
-      bots[k] = nil
-    end
-  end
+  -- the soldiers: the host phone runs them, the other phones show what the host sends
   -- every player starts at another place on the island (chosen from the shared number and the player number)
   math.randomseed(net.seed * 31 + net.id * 17)
   local zr = (zone ~= nil and zone.radius) or 60
@@ -2303,7 +2337,7 @@ function startMultiplayer()
     end
   end
   math.randomseed(net.seed + math.floor((time or 0) * 1000) + net.id * 7)
-  log("MULTIPLAYER: you are player " .. net.id .. ". Players: " .. net.players .. ". The computer soldiers are out: only players fight. You start at " .. math.floor(self.x) .. ", " .. math.floor(self.z))
+  log("MULTIPLAYER: you are player " .. net.id .. ". Players: " .. net.players .. ". " .. (net.isHost and "You are the host: the soldiers run on your phone." or "The host runs the soldiers.") .. " You start at " .. math.floor(self.x) .. ", " .. math.floor(self.z))
 end
 
 function stopMultiplayer()
@@ -2367,6 +2401,34 @@ function updateMultiplayer(dt)
   end
   updateRemoteCars(dt)
   updateRTracers(dt)
+  -- the host tells the other phones where the soldiers are and what they do (in groups of 8, ten times a second)
+  if net.isHost then
+    mpBotT = (mpBotT or 0) - dt
+    if mpBotT <= 0 then
+      mpBotT = 0.1
+      mpBotN = (mpBotN or 0) + 1
+      local out = "B," .. mpBotN
+      local cnt = 0
+      for k = 1, NBOTS do
+        local e = bots[k]
+        if e ~= nil then
+          local st = 0
+          if not e.dead and e.hp > 0 then st = st + 1 end
+          if e.swim then st = st + 2 end
+          if (e.mvAim or 0) == 1 then st = st + 4 end
+          if e.gone then st = st + 8 end
+          out = out .. "," .. k .. ":" .. mpr2(e.x) .. ":" .. mpr2(e.y) .. ":" .. mpr2(e.z) .. ":" .. mpr2(e.ry or 0) .. ":" .. st .. ":" .. mpr2(e.mvSpd or 0) .. ":" .. (e.mvW or 1)
+          cnt = cnt + 1
+          if cnt >= 8 then
+            net.send(out)
+            out = "B," .. mpBotN
+            cnt = 0
+          end
+        end
+      end
+      if cnt > 0 then net.send(out) end
+    end
+  end
   -- where the other players are (the doors open for them too)
   mpPosT = (mpPosT or 0) - dt
   if mpPosT <= 0 then
@@ -5801,7 +5863,7 @@ function update(dt)
       camera.fov = 50
     end
     fallPose(deadT, deadG or groundHeight(self.x, self.z))
-    if (livesLeft or 0) > 0 and deadT > 6 then revivePlayer() end
+    if livesLeft() > 0 and deadT > 6 then revivePlayer() end
     return
   end
 
@@ -6147,7 +6209,7 @@ function update(dt)
     end
     setVm(false)
     log("YOU DIED.  Enemies left: " .. countAlive())
-    if (livesLeft or 0) > 0 then log("You come back in 6 seconds.") end
+    if livesLeft() > 0 then log("You come back in 6 seconds.") end
     return
   end
   if not over and ((not mpOn and countAlive() == 0) or (mpOn and mpWon())) then
@@ -6468,13 +6530,11 @@ function start()
   self.hp = 60
   self.dead = false
   self.vy = 0
-  if botLives == nil then
-    -- how often this soldier comes back after dying (the game menu at the start)
-    botLives = 0
-    if game ~= nil and game.revive ~= nil then botLives = game.revive end
+  if botUsed == nil then
+    botUsed = 0
     colOrig = self.collider
   end
-  self.botLives = botLives
+  self.botLives = botLeft()
   -- what this soldier carries: it is dropped in a loot crate when he dies
   loot = { med = 0, gren = 0, a556 = 0, a9 = 0, g12 = 0, a762 = 0, aRkt = 0, att = 0, weapon = "rifle", name = "M416" }
   local wr = math.random()
@@ -6665,6 +6725,7 @@ function removeBody()
   for k, part in pairs(P) do
     if part ~= nil then destroy(part) end
   end
+  self.gone = true
   destroy(self)
 end
 
@@ -7250,7 +7311,7 @@ TEAMCOL = { { 0.25, 0.55, 1 }, { 1, 0.3, 0.25 } }
 
 -- he comes back: new health, a new weapon and armor (start() rolls them), and a place near where he began
 function reviveMe()
-  botLives = botLives - 1
+  botUsed = botUsed + 1
   if crate ~= nil then destroy(crate) end
   for i = 1, #fx do destroy(fx[i]) end
   for i = 1, #nades do destroy(nades[i]) end
@@ -7265,15 +7326,23 @@ function reviveMe()
   self.collider = colOrig or 1
   start()
   home = { x = hx, z = hz }
-  self.botLives = botLives
+  self.botLives = botLeft()
   self.lastAttacker = nil
   self.hitByPlayer = false
 end
 
 -- this soldier does not play in this game: he and all his parts disappear
+-- how often this soldier may still come back after dying: the number from the game menu (read when the game really starts, not before) minus the times he came back
+function botLeft()
+  local r = 0
+  if game ~= nil and game.revive ~= nil then r = game.revive end
+  return math.max(0, r - (botUsed or 0))
+end
+
 function removeMe()
   removed = true
-  botLives = 0
+  self.gone = true
+  botUsed = 99999
   self.botLives = 0
   self.dead = true
   self.hp = 0
@@ -7461,8 +7530,131 @@ function updateBullets(dt)
   end
 end
 
+function updateMarker()
+  -- the coloured mark above the head in the TEAMS game mode
+  if marker == nil and game ~= nil and game.mode == 2 and not self.dead then
+    local okm, mk = pcall(spawn, "cube", self.x, self.y + 1.4, self.z)
+    if okm then
+      local tc = TEAMCOL[self.team or 1]
+      mk.sx = 0.22
+      mk.sy = 0.22
+      mk.sz = 0.22
+      mk.r = tc[1]
+      mk.g = tc[2]
+      mk.b = tc[3]
+      mk.emit = 1
+      mk.shadow = false
+      mk.collider = 0
+      attach(mk, self, 0, 1.25, 0)
+      marker = mk
+    end
+  elseif marker ~= nil and (self.dead or game == nil or game.mode ~= 2) then
+    destroy(marker)
+    marker = nil
+  end
+end
+
+MP_WKEYS = { "rifle", "smg", "pistol", "shotgun", "sniper", "rocket", "akm", "sks", "uzi", "lmg", "s686" }
+
+function mpAng(a, b, k)
+  local d = (b - a + 180) % 360 - 180
+  return a + d * k
+end
+
+-- the number of his gun (the other phones show the same gun)
+function botWeaponIndex()
+  local g = guns[curG]
+  if g == nil then return 1 end
+  for i = 1, #MP_WKEYS do
+    if MP_WKEYS[i] == g.key then return i end
+  end
+  return 1
+end
+
+-- a multiplayer game on a phone that is not the host: the soldier only shows what the host says (player.mpBots, put there by the player script)
+function puppetUpdate(dt)
+  if removed then return end
+  local box = player.mpBots
+  local rec = nil
+  if box ~= nil then rec = box[myIdx] end
+  if rec == nil then
+    puppetWait = (puppetWait or 0) + dt
+    if player.mpBotsSeen and puppetWait > 2 then removeMe() end      -- the host has no such soldier
+    return
+  end
+  puppetWait = 0
+  if rec.gone then
+    removeMe()
+    return
+  end
+  if rec.n ~= puppetN then
+    puppetN = rec.n
+    puppetAge = 0
+  else
+    puppetAge = (puppetAge or 0) + dt
+  end
+  updateMarker()
+  if not rec.alive then
+    if not self.dead then
+      self.dead = true
+      self.hp = 0
+      self.collider = 0
+      deadT = 0
+      deadG = groundHeight(self.x, self.z)
+    end
+    deadT = deadT + dt
+    fallPose(deadT, deadG)
+    return
+  end
+  if self.dead then
+    -- he comes back
+    self.dead = false
+    self.hp = 60
+    self.collider = colOrig or 1
+    deadT = -1
+    self.rx = 0
+  end
+  local k = math.min(1, dt * 10)
+  local e = math.min(puppetAge or 0, 0.25)
+  self.x = self.x + (rec.x + rec.vx * e - self.x) * k
+  self.z = self.z + (rec.z + rec.vz * e - self.z) * k
+  self.y = self.y + (rec.y - self.y) * k
+  self.ry = mpAng(self.ry, rec.ry, k)
+  self.swim = rec.swim
+  if rec.w ~= puppetW then
+    puppetW = rec.w
+    guns = { { key = MP_WKEYS[rec.w] or "rifle", mag = 1, res = 1 } }
+    curG = 1
+    attK = 0
+    showGun()
+  end
+  local moving = rec.spd > 0.4
+  local leanTo = 0
+  if rec.swim then
+    leanTo = -70
+    walkT = walkT + dt * (moving and 5 or 2)
+    local sw = math.sin(walkT + self.x)
+    P.armL.swing = 115 + 35 * sw
+    P.armR.swing = 115 - 35 * sw
+    P.legL.swing = 14 * math.sin(walkT * 2.2)
+    P.legR.swing = -14 * math.sin(walkT * 2.2)
+  else
+    walkPose(dt, moving, rec.spd, rec.aim, 0)
+    if moving then botStep(rec.spd * dt) end
+  end
+  self.rx = self.rx + (leanTo - self.rx) * math.min(1, dt * 6)
+end
+
 function update(dt)
+  if game ~= nil and game.puppet then
+    puppetUpdate(dt)
+    return
+  end
   if removed then return end      -- not in this game
+  if myIdx ~= nil and game ~= nil and game.bots ~= nil and myIdx > game.bots then
+    removeMe()      -- the number of soldiers of this game (menu at the start) is smaller than his number
+    return
+  end
   updateFx(dt)
   updateNades(dt)
   if self.hp <= 0 or self.dead then
@@ -7490,11 +7682,12 @@ function update(dt)
     deadT = deadT + dt
     fallPose(deadT, deadG)
     updateCrate(dt)
-    if (botLives or 0) > 0 and deadT > 8 then
+    self.botLives = botLeft()
+    if botLeft() > 0 and deadT > 8 then
       reviveMe()
       return
     end
-    if (botLives or 0) <= 0 then
+    if botLeft() <= 0 then
       if looted and deadT > lootT + 2 and not busy() then removeBody() end
       if deadT > 45 then removeBody() end
     end
@@ -7510,27 +7703,7 @@ function update(dt)
   self.swim = swimming      -- the player's bullets are easier to land on a swimmer (most of him is under the water)
 
   foeT = foeT - dt
-  -- the coloured mark above the head in the TEAMS game mode
-  if marker == nil and game ~= nil and game.mode == 2 and not self.dead then
-    local okm, mk = pcall(spawn, "cube", self.x, self.y + 1.4, self.z)
-    if okm then
-      local tc = TEAMCOL[self.team or 1]
-      mk.sx = 0.22
-      mk.sy = 0.22
-      mk.sz = 0.22
-      mk.r = tc[1]
-      mk.g = tc[2]
-      mk.b = tc[3]
-      mk.emit = 1
-      mk.shadow = false
-      mk.collider = 0
-      attach(mk, self, 0, 1.25, 0)
-      marker = mk
-    end
-  elseif marker ~= nil and (self.dead or game == nil or game.mode ~= 2) then
-    destroy(marker)
-    marker = nil
-  end
+  updateMarker()
   if foe == nil or foeT <= 0 or foe.dead or (foe ~= player and foe.hp <= 0) then
     foeT = 0.3 + math.random() * 0.2
     foe = pickFoe()
@@ -7670,6 +7843,9 @@ function update(dt)
     walkPose(dt, moving and self.grounded, sp, aiming, pitchUp)
   end
   self.rx = self.rx + (leanTo - self.rx) * math.min(1, dt * 6)
+  self.mvSpd = (moving and sp) or 0
+  self.mvAim = (aiming and 1) or 0
+  self.mvW = botWeaponIndex()
   updateBullets(dt)
 end
 """
