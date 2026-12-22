@@ -2230,6 +2230,16 @@ function mpHandle(m)
     mpSafe(remoteShell, f)
   elseif kind == "B" then
     if id == 1 then mpSafe(remoteBots, f) end
+  elseif kind == "Q" then
+    mpSafe(remoteShot, 0, f)      -- a shot of a soldier of the host
+  elseif kind == "BH" then
+    -- a player on another phone hit one of the soldiers (they are run here, on the host)
+    local e = bots[tonumber(f[1]) or 0]
+    if net.isHost and e ~= nil and not e.dead then
+      e.hp = e.hp - (tonumber(f[2]) or 0)
+      e.lastAttacker = nil
+      e.hitByPlayer = false
+    end
   elseif kind == "O" then
     local dd = doors[tonumber(f[1]) or 0]
     if dd ~= nil then dd.rset = tonumber(f[2]) or 0 end
@@ -2238,7 +2248,13 @@ function mpHandle(m)
   elseif kind == "J" then
     mpSafe(remoteTaken, f)
   elseif kind == "H" then
-    if tonumber(f[1]) == net.id and not (teamMode() and teamOfId(id) == myTeam()) then takeNetHit(tonumber(f[2]) or 0, f[3] or "chest", id) end
+    if tonumber(f[1]) == net.id then
+      if f[4] == "b" then
+        takeNetHit(tonumber(f[2]) or 0, f[3] or "chest", 0)      -- a soldier of the host hit you (nobody gets the kill)
+      elseif not (teamMode() and teamOfId(id) == myTeam()) then
+        takeNetHit(tonumber(f[2]) or 0, f[3] or "chest", id)
+      end
+    end
   elseif kind == "D" then
     local r = remotes[id]
     if r ~= nil then r.alive = false end
@@ -2259,7 +2275,11 @@ function mpHandle(m)
     local x, y, z = tonumber(f[1]), tonumber(f[2]), tonumber(f[3])
     if x ~= nil and y ~= nil and z ~= nil then
       mpSafe(mpRocketGone, x, y, z)
-      explode(x, y, z, tonumber(f[4]) or 10, 0, tonumber(f[5]) or 100, true)
+      mpNetBlast = true
+      local dB = 0
+      if net.isHost then dB = tonumber(f[6]) or 0 end      -- only the host has real soldiers to hurt
+      explode(x, y, z, tonumber(f[4]) or 10, dB, tonumber(f[5]) or 100, true)
+      mpNetBlast = false
     end
   elseif kind == "Z" and id == 1 and zone ~= nil then
     -- the storm of the host: the storm script of this phone follows it
@@ -2401,6 +2421,29 @@ function updateMultiplayer(dt)
   end
   updateRemoteCars(dt)
   updateRTracers(dt)
+  -- the host: the other players are targets for the soldiers (small tables with a place; the soldier script reads them in player.mpProxy)
+  if net.isHost then
+    local px = self.mpProxy
+    if px == nil then
+      px = {}
+      self.mpProxy = px
+    end
+    for id, r in pairs(remotes) do
+      local e = px[id]
+      if e == nil then
+        e = { id = id, diveDepth = 0, swim = false, team = teamOfId(id) }
+        px[id] = e
+      end
+      e.x = r.x
+      e.y = r.y
+      e.z = r.z
+      e.dead = not r.alive
+      if r.alive then e.hp = 100 else e.hp = 0 end
+    end
+    for id, e in pairs(px) do
+      if remotes[id] == nil then px[id] = nil end
+    end
+  end
   -- the host tells the other phones where the soldiers are and what they do (in groups of 8, ten times a second)
   if net.isHost then
     mpBotT = (mpBotT or 0) - dt
@@ -4266,6 +4309,7 @@ function updateBullets(dt)
             e.hp = e.hp - dmg
             e.lastAttacker = nil
             e.hitByPlayer = true
+            if mpOn and not net.isHost then net.sendR("BH," .. k .. "," .. mpr2(dmg)) end      -- the soldiers are run by the host
             camera.hit = (head or e.hp <= 0) and 2 or 1
             playSound("hit", 0.7, head and 1.4 or 1)
             botHit = true
@@ -5250,7 +5294,8 @@ function explode(x, y, z, R, dmgB, dmgP, fromBot)
   R = R or 10
   dmgB = dmgB or 200
   dmgP = dmgP or 100
-  if mpOn and not fromBot then net.sendR("X," .. mpr2(x) .. "," .. mpr2(y) .. "," .. mpr2(z) .. "," .. R .. "," .. dmgP) end
+  -- the blast is told to the other phones: yours, and (on the host) the ones of the soldiers; one that came from another phone is not told again
+  if mpOn and not mpNetBlast and (not fromBot or net.isHost) then net.sendR("X," .. mpr2(x) .. "," .. mpr2(y) .. "," .. mpr2(z) .. "," .. R .. "," .. dmgP .. "," .. dmgB) end
   playSound("boom", 1, 0.9 + math.random() * 0.2)
   -- the vehicles near the blast take damage (full in the middle, less and less out to the edge)
   for i = 1, #cars do
@@ -7004,6 +7049,9 @@ function botFire(g, w, dx, dz, d)
     local uz = fz0 + aimBz + (math.random() - 0.5) * 2 * sp
     local ul = math.sqrt(ux * ux + uy * uy + uz * uz)
     ux, uy, uz = ux / ul, uy / ul, uz / ul
+    if p == 1 and net ~= nil and net.active and net.isHost then
+      net.send("Q," .. r2(ox) .. "," .. r2(oy) .. "," .. r2(oz) .. "," .. r2(ux * 100) .. "," .. r2(uy * 100) .. "," .. r2(uz * 100) .. ",0")      -- the other phones show the shot
+    end
     local ok, b = pcall(spawn, "cube", ox, oy, oz)
     if ok then
       -- a thin bright streak along the flight direction (a tracer), like the player's bullet
@@ -7040,6 +7088,9 @@ end
 
 -- the rocket launcher: the same rocket as the player's (speeds up from 35 to 95 m/s, smoke and flame behind it), with a back blast
 function launchRocket(dx, dy, dz, ox, oy, oz)
+  if net ~= nil and net.active and net.isHost then
+    net.sendR("Q," .. r2(ox) .. "," .. r2(oy) .. "," .. r2(oz) .. "," .. r2(dx * 100) .. "," .. r2(dy * 100) .. "," .. r2(dz * 100) .. ",1")
+  end
   local ok, s = pcall(spawn, "cube", ox + dx * 0.9, oy + dy * 0.9, oz + dz * 0.9)
   if not ok then return end
   s.sx = 0.12
@@ -7190,6 +7241,9 @@ function tryNade(d, dx, dz)
   o.vy = (((foe or player).y + 0.2) - (self.y + 1.1) + 0.5 * world.gravity * T * T) / T
   o.fuse = 2.6
   nades[#nades + 1] = o
+  if net ~= nil and net.active and net.isHost then
+    net.sendR("G," .. r2(o.x) .. "," .. r2(o.y) .. "," .. r2(o.z) .. "," .. r2(o.vx) .. "," .. r2(o.vy) .. "," .. r2(o.vz) .. ",1," .. r2(o.fuse))
+  end
   ng = ng - 1
   nadeT = 7 + math.random() * 6
   distSound("pin", 0.7, 1.0, 40)
@@ -7364,6 +7418,19 @@ function pickFoe()
     bd = math.sqrt(px * px + pz * pz)
     foeOk = true
   end
+  if player.mpProxy ~= nil then
+    for id, e in pairs(player.mpProxy) do
+      if not e.dead and not (tm and e.team == self.team) then
+        local ex, ez = e.x - self.x, e.z - self.z
+        local ed = math.sqrt(ex * ex + ez * ez)
+        if ed < bd then
+          best = e
+          bd = ed
+          foeOk = true
+        end
+      end
+    end
+  end
   if gm ~= 1 and foeList ~= nil then
     for k = 1, #foeList do
       local e = foeList[k]
@@ -7480,6 +7547,35 @@ function updateBullets(dt)
       bVic.hp = bVic.hp - (b.dmg or DMG) * bMul * botFall(b)
       bVic.lastAttacker = self
       bVic.hitByPlayer = false
+    end
+    -- a player on another phone (the soldiers are run on the host): the hit is told to his phone
+    local rHit, rT, rId, rMul, rZone = false, 2, nil, 1, "chest"
+    if not gone and not b.rocket and player.mpProxy ~= nil and net ~= nil and net.isHost then
+      local ex, ez = b.x - ox, b.z - oz
+      local el = ex * ex + ez * ez + 0.0001
+      for id, e in pairs(player.mpProxy) do
+        if not e.dead and not (game ~= nil and game.mode == 2 and e.team == self.team) then
+          local t = ((e.x - ox) * ex + (e.z - oz) * ez) / el
+          if t < 0 then t = 0 elseif t > 1 then t = 1 end
+          if t < rT then
+            local dx, dz = e.x - (ox + ex * t), e.z - (oz + ez * t)
+            local dy = e.y - (oy + (b.y - oy) * t)
+            if dx * dx + dz * dz < 0.8 and math.abs(dy) < 1.1 then
+              rHit = true
+              rT = t
+              rId = id
+              rMul, rZone = zoneMul((oy + (b.y - oy) * t) - e.y, math.sqrt(dx * dx + dz * dz))
+            end
+          end
+        end
+      end
+    end
+    if rHit and (not pHit or rT <= pT) and (not vHit or rT <= vT) then
+      gone = true
+      pHit = false
+      vHit = false
+      b.x, b.y, b.z = ox + (b.x - ox) * rT, oy + (b.y - oy) * rT, oz + (b.z - oz) * rT
+      net.sendR("H," .. rId .. "," .. math.floor((b.dmg or DMG) * rMul * botFall(b) + 0.5) .. "," .. rZone .. ",b")
     end
     if vHit or pHit then
       gone = true
