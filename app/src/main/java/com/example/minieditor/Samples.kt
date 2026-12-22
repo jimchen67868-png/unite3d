@@ -604,8 +604,10 @@ function punch()
         local dot = (dx * fx + dz * fz) / math.max(d, 0.01)
         if dot > 0.55 or d < 0.7 then
           e.hp = e.hp - 24
+          if mpOn and not net.isHost then net.sendR("BH," .. k .. ",24") end
           e.lastAttacker = nil
           e.hitByPlayer = true
+          e.lastRemote = nil
           if e.hp <= 0 then camera.hit = 2 else camera.hit = 1 end
           if e.hp <= 0 then log("Knocked out an enemy!  " .. countAlive() .. " left") end
           break
@@ -1892,6 +1894,95 @@ function remoteBots(f)
   end
 end
 
+-- a kill of a soldier by a player is counted on every phone
+function mpCreditKill(kid)
+  if kid == net.id then
+    self.kills = (self.kills or 0) + 1
+  elseif remotes[kid] ~= nil then
+    remotes[kid].kills = (remotes[kid].kills or 0) + 1
+  end
+end
+
+-- the loot crate of a dead soldier (the host tells where it is): you can take it too, the host says what is in it
+mpCrates = {}
+
+function remoteCrate(f)
+  local idx = tonumber(f[1])
+  local x, y, z = tonumber(f[2]), tonumber(f[3]), tonumber(f[4])
+  if idx == nil or x == nil or y == nil or z == nil then return end
+  if mpCrates[idx] ~= nil then destroy(mpCrates[idx].o) end
+  local ok, o = pcall(spawn, "cube", x, y + 0.3, z)
+  if not ok then return end
+  o.sx = 0.9
+  o.sy = 0.55
+  o.sz = 0.9
+  o.r = 0.62
+  o.g = 0.42
+  o.b = 0.12
+  o.emit = 0.45
+  o.shadow = false
+  o.collider = 0
+  mpCrates[idx] = { o = o, x = x, y = y, z = z, t = 0, ask = 0 }
+end
+
+function remoteCrateGone(f)
+  local idx = tonumber(f[1])
+  local c = mpCrates[idx or 0]
+  if c ~= nil then
+    destroy(c.o)
+    mpCrates[idx] = nil
+  end
+end
+
+function updateRemoteCrates(dt)
+  for idx, c in pairs(mpCrates) do
+    c.t = c.t + dt
+    c.o.y = c.y + 0.35 + math.sin(c.t * 3) * 0.06
+    c.o.ry = c.t * 50
+    c.ask = c.ask - dt
+    if c.ask <= 0 and not self.dead then
+      local dx, dz = self.x - c.x, self.z - c.z
+      if dx * dx + dz * dz < 5 and math.abs(self.y - c.y) < 3.5 then
+        net.sendR("CL," .. idx)
+        c.ask = 1.5
+      end
+    end
+  end
+end
+
+function remoteCrateLoot(f)
+  if tonumber(f[1]) ~= net.id then return end
+  local function n(i) return tonumber(f[i]) or 0 end
+  if f[3] ~= nil and f[3] ~= "-" then self.addWeapon = f[3] end
+  if n(4) > 0 then self.addR556 = (self.addR556 or 0) + n(4) end
+  if n(5) > 0 then self.addR9 = (self.addR9 or 0) + n(5) end
+  if n(6) > 0 then self.addG12 = (self.addG12 or 0) + n(6) end
+  if n(7) > 0 then self.addR762 = (self.addR762 or 0) + n(7) end
+  if n(8) > 0 then self.addRkt = (self.addRkt or 0) + n(8) end
+  if n(9) > 0 then
+    local k = "addAtt" .. n(9)
+    self[k] = (self[k] or 0) + 1
+  end
+  if n(10) > 0 then self.addGren = (self.addGren or 0) + n(10) end
+  if n(11) > 0 then self.addMed = (self.addMed or 0) + n(11) end
+  if n(12) > 0 then self.addPain = (self.addPain or 0) + n(12) end
+  if n(13) > 0 then self.addFlash = (self.addFlash or 0) + n(13) end
+  if n(14) > 0 then
+    local k = "addHelmet" .. n(14)
+    self[k] = (self[k] or 0) + 1
+  end
+  if n(15) > 0 then
+    local k = "addVest" .. n(15)
+    self[k] = (self[k] or 0) + 1
+  end
+  if n(16) > 0 then
+    local k = "addBoots" .. n(16)
+    self[k] = (self[k] or 0) + 1
+  end
+  playSound("pickup", 0.9, 0.8)
+  log("Looted the enemy crate: " .. tostring(f[17] or "") .. " + ammo")
+end
+
 -- the shell of the tank of another player: it flies like yours (it ends where the blast of his phone comes)
 function remoteShell(f)
   local x, y, z = tonumber(f[1]), tonumber(f[2]), tonumber(f[3])
@@ -2232,6 +2323,18 @@ function mpHandle(m)
     if id == 1 then mpSafe(remoteBots, f) end
   elseif kind == "Q" then
     mpSafe(remoteShot, 0, f)      -- a shot of a soldier of the host
+  elseif kind == "BK" then
+    if id == 1 then mpCreditKill(tonumber(f[1]) or 0) end
+  elseif kind == "CR" then
+    if id == 1 then mpSafe(remoteCrate, f) end
+  elseif kind == "CG" then
+    if id == 1 then mpSafe(remoteCrateGone, f) end
+  elseif kind == "CT" then
+    if id == 1 then mpSafe(remoteCrateLoot, f) end
+  elseif kind == "CL" then
+    -- a player on another phone walks up to a crate of a soldier (the soldiers are run here, on the host)
+    local e = bots[tonumber(f[1]) or 0]
+    if net.isHost and e ~= nil and e.crateOpen then e.lootReq = id end
   elseif kind == "BH" then
     -- a player on another phone hit one of the soldiers (they are run here, on the host)
     local e = bots[tonumber(f[1]) or 0]
@@ -2239,6 +2342,7 @@ function mpHandle(m)
       e.hp = e.hp - (tonumber(f[2]) or 0)
       e.lastAttacker = nil
       e.hitByPlayer = false
+      e.lastRemote = id
     end
   elseif kind == "O" then
     local dd = doors[tonumber(f[1]) or 0]
@@ -2421,6 +2525,16 @@ function updateMultiplayer(dt)
   end
   updateRemoteCars(dt)
   updateRTracers(dt)
+  if not net.isHost then updateRemoteCrates(dt) end
+  -- the host: kills of soldiers by players of other phones are told to all
+  if net.isHost and self.kq ~= nil and self.kq ~= "" then
+    for idS in string.gmatch(self.kq, "(%d+);") do
+      local kid = tonumber(idS)
+      mpCreditKill(kid)
+      net.sendR("BK," .. kid)
+    end
+    self.kq = ""
+  end
   -- the host: the other players are targets for the soldiers (small tables with a place; the soldier script reads them in player.mpProxy)
   if net.isHost then
     local px = self.mpProxy
@@ -4309,6 +4423,7 @@ function updateBullets(dt)
             e.hp = e.hp - dmg
             e.lastAttacker = nil
             e.hitByPlayer = true
+            e.lastRemote = nil
             if mpOn and not net.isHost then net.sendR("BH," .. k .. "," .. mpr2(dmg)) end      -- the soldiers are run by the host
             camera.hit = (head or e.hp <= 0) and 2 or 1
             playSound("hit", 0.7, head and 1.4 or 1)
@@ -5012,8 +5127,10 @@ function updateBurning(dt)
         e.burnT = e.burnT - dt
         if tick then
           e.hp = e.hp - BURN_TICK
+          if mpOn and not net.isHost then net.sendR("BH," .. k .. "," .. BURN_TICK) end
           e.lastAttacker = nil
           e.hitByPlayer = true
+          e.lastRemote = nil
           if e.hp <= 0 then
             camera.hit = 2
             log("Enemy burned!  " .. countAlive() .. " left")
@@ -5065,8 +5182,10 @@ function updateFires(dt)
           local dx, dz = e.x - f.x, e.z - f.z
           if dx * dx + dz * dz < 11 and math.abs(e.y - f.y) < 3 then
             e.hp = e.hp - 9
+            if mpOn and not net.isHost then net.sendR("BH," .. k .. ",9") end
             e.lastAttacker = nil
             e.hitByPlayer = true
+            e.lastRemote = nil
             e.burnT = BURN_TIME
             camera.hit = (e.hp <= 0) and 2 or 1
             if e.hp <= 0 then log("Enemy burned!  " .. countAlive() .. " left") end
@@ -5329,6 +5448,7 @@ function explode(x, y, z, R, dmgB, dmgP, fromBot)
         if not fromBot then
           e.lastAttacker = nil
           e.hitByPlayer = true
+          e.lastRemote = nil
         elseif blastBy ~= nil and blastBy ~= e then
           e.lastAttacker = blastBy
           e.hitByPlayer = false
@@ -6764,6 +6884,7 @@ function removeBody()
   for i = 1, #nades do destroy(nades[i]) end
   nades = {}
   if crate ~= nil then
+    crateGone()
     destroy(crate)
     crate = nil
   end
@@ -6790,10 +6911,41 @@ function dropCrate()
   crate = c
   crateX = self.x + 1.1
   crateZ = self.z
+  self.crateOpen = true
+  -- the other phones show the crate too (the player script there lets you take it)
+  if net ~= nil and net.active and net.isHost then
+    net.sendR("CR," .. (myIdx or 0) .. "," .. r2(crateX) .. "," .. r2(deadG) .. "," .. r2(crateZ))
+  end
+end
+
+-- the other phones have to forget the crate
+function crateGone()
+  self.crateOpen = false
+  if net ~= nil and net.active and net.isHost then net.sendR("CG," .. (myIdx or 0)) end
+end
+
+-- what is in the crate, for a player on another phone: weapon, ammo, items, armor
+function lootString()
+  local t = tostring(loot.weapon or "-")
+  local keys = { "a556", "a9", "g12", "a762", "aRkt", "att", "gren", "med", "pain", "flash", "helmet", "vest", "boots" }
+  for i = 1, #keys do t = t .. "," .. (loot[keys[i]] or 0) end
+  return t .. "," .. string.gsub(tostring(loot.name or ""), ",", " ")
 end
 
 function updateCrate(dt)
   if crate == nil or looted then return end
+  if self.lootReq ~= nil then
+    -- a player on another phone took it
+    local rid = self.lootReq
+    self.lootReq = nil
+    looted = true
+    lootT = deadT
+    net.sendR("CT," .. rid .. "," .. (myIdx or 0) .. "," .. lootString())
+    crateGone()
+    destroy(crate)
+    crate = nil
+    return
+  end
   crate.y = deadG + 0.35 + math.sin(deadT * 3) * 0.06
   crate.ry = deadT * 50
   if player == nil or player.dead then return end
@@ -6818,6 +6970,7 @@ function lootCrate()
   if (loot.helmet or 0) > 0 then player["addHelmet" .. loot.helmet] = (player["addHelmet" .. loot.helmet] or 0) + 1 end
   if (loot.vest or 0) > 0 then player["addVest" .. loot.vest] = (player["addVest" .. loot.vest] or 0) + 1 end
   if (loot.boots or 0) > 0 then player["addBoots" .. loot.boots] = (player["addBoots" .. loot.boots] or 0) + 1 end
+  crateGone()
   playSound("pickup", 0.9, 0.8)
   local t = loot.name
   if loot.med > 0 then t = t .. ", medkit" end
@@ -7366,7 +7519,10 @@ TEAMCOL = { { 0.25, 0.55, 1 }, { 1, 0.3, 0.25 } }
 -- he comes back: new health, a new weapon and armor (start() rolls them), and a place near where he began
 function reviveMe()
   botUsed = botUsed + 1
-  if crate ~= nil then destroy(crate) end
+  if crate ~= nil then
+    crateGone()
+    destroy(crate)
+  end
   for i = 1, #fx do destroy(fx[i]) end
   for i = 1, #nades do destroy(nades[i]) end
   local hx, hz = home.x, home.z
@@ -7547,6 +7703,7 @@ function updateBullets(dt)
       bVic.hp = bVic.hp - (b.dmg or DMG) * bMul * botFall(b)
       bVic.lastAttacker = self
       bVic.hitByPlayer = false
+      bVic.lastRemote = nil
     end
     -- a player on another phone (the soldiers are run on the host): the hit is told to his phone
     local rHit, rT, rId, rMul, rZone = false, 2, nil, 1, "chest"
@@ -7764,9 +7921,12 @@ function update(dt)
         self.lastAttacker.kills = (self.lastAttacker.kills or 0) + 1
       elseif self.hitByPlayer then
         player.kills = (player.kills or 0) + 1
+      elseif self.lastRemote ~= nil then
+        player.kq = (player.kq or "") .. self.lastRemote .. ";"      -- a player on another phone gets the kill (the player script tells everybody)
       end
       self.lastAttacker = nil
       self.hitByPlayer = false
+      self.lastRemote = nil
       if marker ~= nil then
         destroy(marker)
         marker = nil
