@@ -28,9 +28,9 @@ object GameSettings {
     @Volatile var gameMode = 0
     /** how many computer soldiers play (from the menu at the start); botMax = how many the scene has */
     @Volatile var botCount = 999
-    /** coming back after dying (from the menu at the start): 0 = off, 1 = 3 times, 2 = always */
+    /** how often you and the soldiers come back after dying (from the menu at the start or the object "Game Rules"): 0 = never, 99 = always */
     @Volatile var revive = 0
-    /** the first to this many kills wins (from the menu at the start): 0 = off, 1 = 10, 2 = 20, 3 = 50 */
+    /** the first to this many kills wins (from the menu at the start or the object "Game Rules"): 0 = no goal */
     @Volatile var killGoal = 0
     @Volatile var botMax = 0
     /** the settings screen is open: the game stands still */
@@ -65,8 +65,8 @@ object GameSettings {
         onlineMode = sp.getInt("onlineMode", 0).coerceIn(0, 1)
         gameMode = sp.getInt("gameMode", 0).coerceIn(0, 3)
         botCount = sp.getInt("botCount", 999)
-        revive = sp.getInt("revive", 0).coerceIn(0, 2)
-        killGoal = sp.getInt("killGoal", 0).coerceIn(0, 3)
+        revive = sp.getInt("reviveN", 0).coerceIn(0, 99)
+        killGoal = sp.getInt("killGoalN", 0).coerceIn(0, 9999)
         layout.clear()
         val text = sp.getString("layout", "") ?: ""
         for (part in text.split(";")) {
@@ -91,7 +91,7 @@ object GameSettings {
             .putBoolean("shadows", shadows).putInt("viewLevel", viewLevel)
             .putFloat("btnScale", btnScale).putFloat("btnOpacity", btnOpacity)
             .putString("layout", sb.toString())
-            .putString("serverUrl", serverUrl).putString("roomCode", roomCode).putInt("onlineMode", onlineMode).putInt("gameMode", gameMode).putInt("botCount", botCount).putInt("revive", revive).putInt("killGoal", killGoal)
+            .putString("serverUrl", serverUrl).putString("roomCode", roomCode).putInt("onlineMode", onlineMode).putInt("gameMode", gameMode).putInt("botCount", botCount).putInt("reviveN", revive).putInt("killGoalN", killGoal)
             .apply()
     }
 }

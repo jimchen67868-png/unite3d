@@ -118,13 +118,13 @@ class SettingsView(ctx: Context) : View(ctx) {
                 if (GameSettings.botMax > 0) {
                     slider("Soldiers in this game", 0f, GameSettings.botMax.toFloat(), { GameSettings.botCount.coerceAtMost(GameSettings.botMax).toFloat() }, { GameSettings.botCount = (it + 0.5f).toInt() }, true)
                 }
-                button(when (GameSettings.revive) { 0 -> "REVIVE: OFF   (tap to change)"; 1 -> "REVIVE: 3 TIMES   (tap to change)"; else -> "REVIVE: ALWAYS   (tap to change)" }) {
-                    GameSettings.revive = (GameSettings.revive + 1) % 3
+                button(if (GameSettings.revive <= 0) "REVIVE: OFF   (tap to change)" else if (GameSettings.revive >= 99) "REVIVE: ALWAYS   (tap to change)" else "REVIVE: " + GameSettings.revive + " TIMES   (tap to change)") {
+                    GameSettings.revive = if (GameSettings.revive < 3) 3 else if (GameSettings.revive < 99) 99 else 0
                     GameSettings.save(context)
                     invalidate()
                 }
-                button(when (GameSettings.killGoal) { 0 -> "FIRST TO KILLS: OFF   (tap to change)"; 1 -> "FIRST TO 10 KILLS WINS   (tap to change)"; 2 -> "FIRST TO 20 KILLS WINS   (tap to change)"; else -> "FIRST TO 50 KILLS WINS   (tap to change)" }) {
-                    GameSettings.killGoal = (GameSettings.killGoal + 1) % 4
+                button(if (GameSettings.killGoal <= 0) "FIRST TO KILLS: OFF   (tap to change)" else "FIRST TO " + GameSettings.killGoal + " KILLS WINS   (tap to change)") {
+                    GameSettings.killGoal = if (GameSettings.killGoal < 10) 10 else if (GameSettings.killGoal < 20) 20 else if (GameSettings.killGoal < 50) 50 else 0
                     GameSettings.save(context)
                     invalidate()
                 }

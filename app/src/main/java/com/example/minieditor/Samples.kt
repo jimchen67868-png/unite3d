@@ -232,7 +232,7 @@ bloom = 0
 SEATS = { { -0.45, -0.3 }, { 0.45, -0.3 }, { -0.45, 0.7 }, { 0.45, 0.7 } }   -- driver, front passenger, rear left, rear right
 
 function start()
-  self.hp = 100
+  self.hp = cfgv("playerHealth", 100)
   self.dead = false
   self.vy = 0
   self.reserveAdd = 0
@@ -450,6 +450,14 @@ function giveStartKit()
 end
 
 -- how often you may still come back after dying: the number of the game menu (read now, not at the start of the scripts) minus the times you came back
+-- the numbers of the object "Game Rules" (game.cfg) are used when they are there
+function cfgv(name, default)
+  local c = nil
+  if game ~= nil then c = game.cfg end
+  if c ~= nil and c[name] ~= nil then return c[name] end
+  return default
+end
+
 function livesLeft()
   local r = 0
   if game ~= nil and game.revive ~= nil then r = game.revive end
@@ -481,7 +489,7 @@ function revivePlayer()
   self.y = groundHeight(nx, nz) + 2
   self.vy = 0
   self.dead = false
-  self.hp = 100
+  self.hp = cfgv("playerHealth", 100)
   lastHp = 100
   deadT = 0
   mpDeadSent = false
@@ -6028,7 +6036,7 @@ function update(dt)
       camera.fov = 50
     end
     fallPose(deadT, deadG or groundHeight(self.x, self.z))
-    if livesLeft() > 0 and deadT > 6 then revivePlayer() end
+    if livesLeft() > 0 and deadT > cfgv("reviveDelay", 6) then revivePlayer() end
     return
   end
 
@@ -6374,7 +6382,7 @@ function update(dt)
     end
     setVm(false)
     log("YOU DIED.  Enemies left: " .. countAlive())
-    if livesLeft() > 0 then log("You come back in 6 seconds.") end
+    if livesLeft() > 0 then log("You come back in " .. cfgv("reviveDelay", 6) .. " seconds.") end
     return
   end
   if not over and ((not mpOn and countAlive() == 0) or (mpOn and mpWon())) then
@@ -6397,6 +6405,14 @@ BOT_DMG = 0.45      -- bullet damage compared with the player's gun
 BOT_ACC_MIN = 0.05  -- the worst soldier hits 5 of 100 shots
 BOT_ACC_MAX = 0.50  -- the best soldier hits 50 of 100 shots
 BOT_BLAST = 0.6     -- rocket and grenade damage to the player
+
+-- the numbers of the object "Game Rules" (game.cfg) are used when they are there
+function cfgv(name, default)
+  local c = nil
+  if game ~= nil then c = game.cfg end
+  if c ~= nil and c[name] ~= nil then return c[name] end
+  return default
+end
 
 -- ===== the weapons of the enemies (the same guns as the player has; damage is per bullet) =====
 -- mag = magazine, rate = seconds between shots in a burst, b1..b2 = shots per burst, p1..p2 = pause between bursts,
@@ -6565,7 +6581,7 @@ function setupGuns()
     guns[2] = { key = sec, mag = w2.mag, res = math.min(w2.mag * 3, 120) }
   end
   -- every soldier has his own accuracy: the part of his shots that go at the player (the others fly past him)
-  accuracy = BOT_ACC_MIN + math.random() * (BOT_ACC_MAX - BOT_ACC_MIN)
+  accuracy = cfgv("botAccMin", BOT_ACC_MIN) + math.random() * (cfgv("botAccMax", BOT_ACC_MAX) - cfgv("botAccMin", BOT_ACC_MIN))
   aimSkill = 1
   biasAng = 0
   aimBx = 0
@@ -6692,7 +6708,7 @@ function gunLogic(dt, d)
 end
 
 function start()
-  self.hp = 60
+  self.hp = cfgv("botHealth", 60)
   self.dead = false
   self.vy = 0
   if botUsed == nil then
@@ -6753,7 +6769,7 @@ function start()
   crate = nil
   looted = false
   lootT = 0
-  spd = 3.0 + math.random() * 1.2
+  spd = (3.0 + math.random() * 1.2) * cfgv("botSpeed", 1)
   tx = self.x
   tz = self.z
   wanderT = 0
@@ -7222,7 +7238,7 @@ function botFire(g, w, dx, dz, d)
       b.vy = uy * w.speed
       b.vz = uz * w.speed
       b.life = w.life
-      b.dmg = w.dmg * BOT_DMG
+      b.dmg = w.dmg * cfgv("botDamage", BOT_DMG)
       b.o0x = ox
       b.o0y = oy
       b.o0z = oz
@@ -7425,7 +7441,7 @@ function updateNades(dt)
     o.y = ny
     o.z = nz
     if o.fuse <= 0 then
-      sendBlast(o.x, o.y + 0.2, o.z, 10, 200, 100 * BOT_BLAST)
+      sendBlast(o.x, o.y + 0.2, o.z, 10, 200, 100 * cfgv("botBlast", BOT_BLAST))
       destroy(o)
       table.remove(nades, i)
     end
@@ -7764,7 +7780,7 @@ function updateBullets(dt)
     end
     if gone then
       if b.rocket then
-        sendBlast(b.x, b.y + 0.2, b.z, 9, 260, 70 * BOT_BLAST)
+        sendBlast(b.x, b.y + 0.2, b.z, 9, 260, 70 * cfgv("botBlast", BOT_BLAST))
       elseif b.life > 0 then
         -- it landed: dust, chips, sparks and a hole where it hit (the player script draws them)
         local vs = math.sqrt(b.vx * b.vx + b.vy * b.vy + b.vz * b.vz) + 0.001
@@ -7939,7 +7955,7 @@ function update(dt)
     fallPose(deadT, deadG)
     updateCrate(dt)
     self.botLives = botLeft()
-    if botLeft() > 0 and deadT > 8 then
+    if botLeft() > 0 and deadT > cfgv("botReviveDelay", 8) then
       reviveMe()
       return
     end
@@ -9721,6 +9737,32 @@ function update(dt)
 end
 """
 
+    private val BR_RULES = """-- GAME RULES: change the numbers, then tap Play. Every line is optional: delete a line to use the normal value.
+-- The menu at the start of the game shows mode, soldiers, revive and kill goal as the starting choice (you can still change them there).
+RULES = {
+  mode = "royale",        -- "royale" (the soldiers also shoot at each other), "hunt" (they only hunt you), "teams" (blue against red), "free" (no blue zone)
+  soldiers = SOLDIERS_N,           -- how many soldiers play (at most as many as the scene has: SOLDIERS_N now)
+  revive = 0,             -- how often you and the soldiers come back after dying (0 = never, 99 = always)
+  killGoal = 0,           -- the first to this many kills wins (0 = no goal)
+
+  botHealth = 60,         -- health of a soldier
+  botDamage = 0.45,       -- his bullets compared with yours (1 = as strong as yours)
+  botBlast = 0.6,         -- his rockets and grenades against you (1 = full)
+  botAccMin = 0.05,       -- the worst soldier hits this part of his shots (0.05 = 5 of 100)
+  botAccMax = 0.50,       -- the best soldier
+  botSpeed = 1.0,         -- 1 = normal, 2 = twice as fast
+  botReviveDelay = 8,     -- seconds until a dead soldier comes back
+  playerHealth = 100,     -- your health
+  reviveDelay = 6,        -- seconds until you come back
+
+  -- the blue zone: for every phase { seconds to wait, seconds to shrink, radius in metres }. Delete the two dashes to use it.
+  -- stages = { { 35, 100, 22 }, { 30, 80, 12 }, { 25, 80, 5 } },
+  -- stormDps = { 1.5, 2, 3, 4, 6, 8, 10, 12 },     -- damage per second outside the zone in phase 1, 2, 3 ...
+  -- stormShrinkMul = 1.0,                          -- 2 = the zone shrinks twice as slowly
+  -- stormWaitMul = 1.0,                            -- 2 = twice as long to wait before it shrinks
+}
+"""
+
     private val BR_ZONE = """-- The storm: a see-through blue wall (a ring of flat panels side by side) that closes in. Standing outside it hurts.
 local NPOSTS = 40
 local stages = { { 35, 100, 22 }, { 30, 80, 12 }, { 25, 80, 5 } }
@@ -9791,6 +9833,28 @@ function chooseNext()
 end
 
 function start()
+  -- the object "Game Rules" can change the phases of the storm
+  local c = nil
+  if game ~= nil then c = game.cfg end
+  if c ~= nil then
+    if c.stages ~= nil then
+      local ns = {}
+      for i = 1, #c.stages do
+        local sg = c.stages[i]
+        if sg ~= nil and sg[1] ~= nil and sg[2] ~= nil and sg[3] ~= nil then ns[#ns + 1] = { sg[1], sg[2], sg[3] } end
+      end
+      if #ns > 0 then stages = ns end
+    end
+    if c.stormDps ~= nil then
+      local nd = {}
+      for i = 1, #c.stormDps do nd[#nd + 1] = c.stormDps[i] end
+      if #nd > 0 then DPS = nd end
+    end
+    for i = 1, #stages do
+      stages[i][1] = stages[i][1] * (c.stormWaitMul or 1)
+      stages[i][2] = stages[i][2] * (c.stormShrinkMul or 1)
+    end
+  end
   r = 38
   self.radius = r
   stage = 1
@@ -10853,6 +10917,7 @@ end
         val nTrees = if (mega) 110 else if (giant) 80 else if (huge) 90 else if (large) 110 else 40
         val nBots = if (mega) 16 else if (giant) 15 else if (huge) 15 else if (large) 14 else 8
         val nExtraLoot = if (mega) 40 else if (giant) 28 else if (huge) 22 else if (large) 14 else 6
+        val rulesScript = BR_RULES.replace("SOLDIERS_N", nBots.toString())
         val doorScript = BR_DOOR.replace("local NBOTS = 8", "local NBOTS = " + nBots)
         val playerScriptBase = BR_PLAYER.replace("local NBOTS = 8", "local NBOTS = " + nBots)
         val zoneScript = when (mode) {
@@ -12256,6 +12321,8 @@ end
         zone.opacity = 0.55f      // the opacity of the blue storm wall: select "Zone" in the editor to change it
         // the marker for the aiming mark: a game shows the crosshair only when it has this object (Add > Controls > Crosshair)
         mk(scene, Shape.CUBE, "Crosshair", 0f, -2f, 0f, 0.3f, 0.3f, 0.3f, floatArrayOf(0.5f, 0.5f, 0.5f)).let { it.shadow = false; it.collider = 0 }
+        // the rules of the game: select "Game Rules" in the editor and open its script to change soldiers, mode, revive, damage, the blue zone ...
+        mk(scene, Shape.CUBE, "Game Rules", 0f, -4f, 0f, 0.3f, 0.3f, 0.3f, floatArrayOf(0.9f, 0.8f, 0.2f), rulesScript).let { it.shadow = false; it.collider = 0; it.opacity = 0f }
 
         scene.addJoystick()
         scene.addButton()?.let { it.name = "Jump"; it.x = 90f; it.y = 48f; it.sx = 0.9f }

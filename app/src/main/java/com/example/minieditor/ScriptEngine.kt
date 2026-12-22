@@ -218,8 +218,8 @@ class ScriptEngine(private val scene: Scene, private val log: (String) -> Unit) 
         netTable.set("players", LuaValue.valueOf(Lan.players()))
         gameTable.set("mode", LuaValue.valueOf(GameSettings.gameMode))
         gameTable.set("puppet", LuaValue.valueOf(Lan.active && !Lan.isHost))      // in a multiplayer game the host runs the soldiers, the other phones only show them
-        gameTable.set("revive", LuaValue.valueOf(when (GameSettings.revive) { 0 -> 0; 1 -> 3; else -> 99 }))
-        gameTable.set("killGoal", LuaValue.valueOf(when (GameSettings.killGoal) { 0 -> 0; 1 -> 10; 2 -> 20; else -> 50 }))
+        gameTable.set("revive", LuaValue.valueOf(GameSettings.revive))
+        gameTable.set("killGoal", LuaValue.valueOf(GameSettings.killGoal))
         gameTable.set("bots", LuaValue.valueOf(if (GameSettings.botMax > 0) minOf(GameSettings.botCount, GameSettings.botMax) else 999))
     }
 
@@ -827,8 +827,77 @@ class ScriptEngine(private val scene: Scene, private val log: (String) -> Unit) 
         if (fired) pullAll()   // only when a collision script ran (it may have changed things)
     }
 
+    companion object {
+        /**
+         * The game rules written in the editor: an object named "Game Rules" whose script sets a table RULES = { ... }.
+         * They are read before the scripts of the scene start. With apply = true they also set the starting choice of the game menu
+         * (mode, soldiers, revive, kill goal). The returned table is what the scripts read as game.cfg.
+         */
+        fun readRules(scene: Scene, apply: Boolean, log: (String) -> Unit): LuaTable? {
+            val o = scene.objects.firstOrNull { it.name.equals("Game Rules", true) && it.script.isNotBlank() } ?: return null
+            try {
+                val g = Globals()
+                g.load(BaseLib())
+                g.load(PackageLib())
+                g.load(TableLib())
+                g.load(StringLib())
+                g.load(JseMathLib())
+                LoadState.install(g)
+                LuaC.install(g)
+                g.set("dofile", LuaValue.NIL)
+                g.set("require", LuaValue.NIL)
+                g.set("package", LuaValue.NIL)
+                g.set("loadfile", LuaValue.NIL)
+                g.load(o.script, "Game Rules").call()
+                val r = g.get("RULES")
+                if (!r.istable()) {
+                    if (apply) log("Game Rules: the script must set a table RULES = { ... }")
+                    return null
+                }
+                val cfg = copyRules(r.checktable(), 0)
+                if (apply) {
+                    val m = cfg.get("mode")
+                    if (m.isnumber()) GameSettings.gameMode = m.toint().coerceIn(0, 3)
+                    else if (m.isstring()) {
+                        when (m.tojstring().trim().lowercase()) {
+                            "royale", "br", "battle royale" -> GameSettings.gameMode = 0
+                            "hunt" -> GameSettings.gameMode = 1
+                            "teams", "team", "team battle" -> GameSettings.gameMode = 2
+                            "free", "free fight" -> GameSettings.gameMode = 3
+                        }
+                    }
+                    val s = cfg.get("soldiers")
+                    if (s.isnumber()) GameSettings.botCount = s.toint().coerceIn(0, 999)
+                    val rv = cfg.get("revive")
+                    if (rv.isnumber()) GameSettings.revive = rv.toint().coerceIn(0, 99)
+                    val kg = cfg.get("killGoal")
+                    if (kg.isnumber()) GameSettings.killGoal = kg.toint().coerceIn(0, 9999)
+                }
+                return cfg
+            } catch (e: Throwable) {
+                if (apply) log("Game Rules error: " + e.message)
+                return null
+            }
+        }
+
+        private fun copyRules(t: LuaTable, depth: Int): LuaTable {
+            val out = LuaTable()
+            var k: LuaValue = LuaValue.NIL
+            while (true) {
+                val n = t.next(k)
+                k = n.arg1()
+                if (k.isnil()) break
+                val v = n.arg(2)
+                if (v.isnumber() || v.isboolean() || v.isstring()) out.set(k, v)
+                else if (v.istable() && depth < 3) out.set(k, copyRules(v.checktable(), depth + 1))
+            }
+            return out
+        }
+    }
+
     fun start() {
         audio?.warn = log
+        gameTable.set("cfg", readRules(scene, false, log) ?: LuaTable())
         for (o in scene.objects) {
             val t = LuaTable()
             push(o, t)

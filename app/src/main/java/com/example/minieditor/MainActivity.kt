@@ -1275,6 +1275,7 @@ end
         editor.playing = true
         crossEnabled = null
         settingsView.visibility = View.VISIBLE
+        ScriptEngine.readRules(scene, true) { appendLog(it) }      // the object "Game Rules" of the editor sets the starting choice of the menu
         GameSettings.botMax = scene.objects.count { it.script.contains("ENEMY" + "-SOLDIER") }
         if (GameSettings.botCount > GameSettings.botMax) GameSettings.botCount = GameSettings.botMax
         if (scene.objects.any { it.shape == Shape.BUTTON && it.name.equals("Settings", true) }) settingsView.openMode()      // the game menu at the start
