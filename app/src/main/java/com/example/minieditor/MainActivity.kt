@@ -1275,6 +1275,9 @@ end
         editor.playing = true
         crossEnabled = null
         settingsView.visibility = View.VISIBLE
+        GameSettings.botMax = scene.objects.count { it.script.contains("ENEMY" + "-SOLDIER") }
+        if (GameSettings.botCount > GameSettings.botMax) GameSettings.botCount = GameSettings.botMax
+        if (scene.objects.any { it.shape == Shape.BUTTON && it.name.equals("Settings", true) }) settingsView.openMode()      // the game menu at the start
         reportAccessibility()
         joystick.reset()
         buttonViews.forEach { it.reset() }

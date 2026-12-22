@@ -17,6 +17,8 @@ class CtlBox(val name: String, val rect: RectF)
  * and you can move it, change its size and opacity). In CONTROLS you can also move the buttons: every button gets a frame, drag it where you want it.
  * The game stands still while the panel is open. This view takes no touches while it is closed.
  */
+private const val PANEL_H = 130f      // the height of the panel (its width is 150)
+
 class SettingsView(ctx: Context) : View(ctx) {
     /** the stick and the buttons now on the screen (window coordinates); the activity fills this in */
     var controls: () -> List<CtlBox> = { emptyList() }
@@ -121,6 +123,11 @@ class SettingsView(ctx: Context) : View(ctx) {
                     GameSettings.save(context)
                     invalidate()
                 }
+                button(when (GameSettings.killGoal) { 0 -> "FIRST TO KILLS: OFF   (tap to change)"; 1 -> "FIRST TO 10 KILLS WINS   (tap to change)"; 2 -> "FIRST TO 20 KILLS WINS   (tap to change)"; else -> "FIRST TO 50 KILLS WINS   (tap to change)" }) {
+                    GameSettings.killGoal = (GameSettings.killGoal + 1) % 4
+                    GameSettings.save(context)
+                    invalidate()
+                }
                 button("START THE GAME") { setOpen(false) }
             }
             4 -> {
@@ -181,9 +188,9 @@ class SettingsView(ctx: Context) : View(ctx) {
     private fun measure() {
         val w = width.toFloat()
         val h = height.toFloat()
-        scale = minOf(w * 0.92f / 150f, h * 0.9f / 112f)
+        scale = minOf(w * 0.92f / 150f, h * 0.9f / PANEL_H)
         ox = (w - 150f * scale) / 2f
-        oy = (h - 112f * scale) / 2f
+        oy = (h - PANEL_H * scale) / 2f
     }
 
     private fun setOpen(v: Boolean) {
@@ -243,7 +250,7 @@ class SettingsView(ctx: Context) : View(ctx) {
         c.save()
         c.translate(ox, oy)
         c.scale(scale, scale)
-        rect.set(0f, 0f, 150f, 112f)
+        rect.set(0f, 0f, 150f, PANEL_H)
         box(c, rect, 0xF00E1217.toInt(), 0xFF3A424C.toInt(), 0.6f)
         text(c, "SETTINGS", 6f, 12f, 7f, 0xFFFFFFFF.toInt())
         box(c, closeR, 0xFF2A323B.toInt(), 0xFF566270.toInt(), 0.5f)
@@ -300,7 +307,7 @@ class SettingsView(ctx: Context) : View(ctx) {
 
     private fun hitKey(x: Float, y: Float): String? {
         if (closeR.contains(x, y)) return "close"
-        if (x < 0f || y < 0f || x > 150f || y > 112f) return "out"
+        if (x < 0f || y < 0f || x > 150f || y > PANEL_H) return "out"
         for (i in 0 until 6) if (tabR(i).contains(x, y)) return "tab$i"
         for ((idx, m) in items().withIndex()) {
             when (m.kind) {

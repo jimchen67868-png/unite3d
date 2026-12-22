@@ -30,6 +30,8 @@ object GameSettings {
     @Volatile var botCount = 999
     /** coming back after dying (from the menu at the start): 0 = off, 1 = 3 times, 2 = always */
     @Volatile var revive = 0
+    /** the first to this many kills wins (from the menu at the start): 0 = off, 1 = 10, 2 = 20, 3 = 50 */
+    @Volatile var killGoal = 0
     @Volatile var botMax = 0
     /** the settings screen is open: the game stands still */
     @Volatile var paused = false
@@ -64,6 +66,7 @@ object GameSettings {
         gameMode = sp.getInt("gameMode", 0).coerceIn(0, 3)
         botCount = sp.getInt("botCount", 999)
         revive = sp.getInt("revive", 0).coerceIn(0, 2)
+        killGoal = sp.getInt("killGoal", 0).coerceIn(0, 3)
         layout.clear()
         val text = sp.getString("layout", "") ?: ""
         for (part in text.split(";")) {
@@ -88,7 +91,7 @@ object GameSettings {
             .putBoolean("shadows", shadows).putInt("viewLevel", viewLevel)
             .putFloat("btnScale", btnScale).putFloat("btnOpacity", btnOpacity)
             .putString("layout", sb.toString())
-            .putString("serverUrl", serverUrl).putString("roomCode", roomCode).putInt("onlineMode", onlineMode).putInt("gameMode", gameMode).putInt("botCount", botCount).putInt("revive", revive)
+            .putString("serverUrl", serverUrl).putString("roomCode", roomCode).putInt("onlineMode", onlineMode).putInt("gameMode", gameMode).putInt("botCount", botCount).putInt("revive", revive).putInt("killGoal", killGoal)
             .apply()
     }
 }
