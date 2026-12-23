@@ -50,6 +50,13 @@ function near(o)
 end
 
 function update(dt)
+  if game ~= nil and (game.rev or 0) ~= (botRev or 0) then
+    botRev = game.rev
+    if game.reg ~= nil then
+      bots = game.reg
+      NBOTS = game.regN or #bots
+    end
+  end
   -- the player tapped DOOR next to this door
   local tg = self.toggle or 0
   if tg ~= lastToggle then
@@ -1727,6 +1734,7 @@ end
 
 -- a shot of another player: the sound from where he stands (in the right ear), the flash and a tracer
 mpErrShown = false
+MPVER = 7      -- the version of the multiplayer messages: both phones must have the same (load the sample game again on both)
 
 -- calls a function of the multiplayer code and shows the first error in the log (so that I can see what went wrong)
 function mpSafe(fn, a, b, c, d)
@@ -1869,6 +1877,7 @@ function remoteTaken(f)
 end
 
 -- the host tells where its soldiers are: this phone only shows them
+-- (a phone whose scene has no soldiers cannot show them: the scene must be the same on all phones)
 function remoteBots(f)
   local n = tonumber(f[1]) or 0
   local box = self.mpBots
@@ -1876,6 +1885,7 @@ function remoteBots(f)
     box = {}
     self.mpBots = box
   end
+  if not self.mpBotsSeen then log("The host's soldiers are shown on this phone.") end
   self.mpBotsSeen = true
   local now = time or 0
   for i = 2, #f do
@@ -2249,9 +2259,9 @@ function mpHandle(m)
     log("The connection to the host is lost")
     return
   end
-  local kind = string.sub(body, 1, 1)
+  local kind = string.match(body, "^(%a+)") or string.sub(body, 1, 1)
   local f = {}
-  for w in string.gmatch(string.sub(body, 3), "[^,]+") do f[#f + 1] = w end
+  for w in string.gmatch(string.sub(body, #kind + 2), "[^,]+") do f[#f + 1] = w end
   if kind == "P" then
     local r = remotes[id]
     if r == nil then
@@ -2351,6 +2361,13 @@ function mpHandle(m)
       e.lastAttacker = nil
       e.hitByPlayer = false
       e.lastRemote = id
+    end
+  elseif kind == "V" then
+    local rv = remotes[id]
+    if rv ~= nil then rv.ver = tonumber(f[1]) end
+    if tonumber(f[1]) ~= MPVER and not mpVerWarned then
+      mpVerWarned = true
+      log("Player " .. id .. " has another version of the game scene. Load the sample game again on every phone (same map, same number of soldiers).")
     end
   elseif kind == "O" then
     local dd = doors[tonumber(f[1]) or 0]
@@ -2470,6 +2487,7 @@ function startMultiplayer()
   end
   math.randomseed(net.seed + math.floor((time or 0) * 1000) + net.id * 7)
   log("MULTIPLAYER: you are player " .. net.id .. ". Players: " .. net.players .. ". " .. (net.isHost and "You are the host: the soldiers run on your phone." or "The host runs the soldiers.") .. " You start at " .. math.floor(self.x) .. ", " .. math.floor(self.z))
+  if not net.isHost and #bots == 0 then log("This phone's scene has no soldiers. Load the sample game again, with the same map and number of soldiers as the host.") end
 end
 
 function stopMultiplayer()
@@ -2592,6 +2610,21 @@ function updateMultiplayer(dt)
         end
       end
       if cnt > 0 then net.send(out) end
+    end
+  end
+  -- the version of this scene is told every few seconds; a phone that does not tell it has an old scene
+  mpVerT = (mpVerT or 0) - dt
+  if mpVerT <= 0 then
+    mpVerT = 3
+    net.send("V," .. MPVER)
+  end
+  mpAge = (mpAge or 0) + dt
+  if mpAge > 9 then
+    for id, r in pairs(remotes) do
+      if r.ver == nil and not r.verWarned then
+        r.verWarned = true
+        log("Player " .. id .. " has an old game scene (no version): load the sample game again on that phone, with the same map and number of soldiers.")
+      end
     end
   end
   -- where the other players are (the doors open for them too)
@@ -6004,6 +6037,14 @@ function updateFx(dt)
 end
 
 function update(dt)
+  if game ~= nil and (game.rev or 0) ~= (botRev or 0) then
+    -- new soldiers dropped in (script random spawn in the object Game Rules): the list of all soldiers is the registry they sign in
+    botRev = game.rev
+    if game.reg ~= nil then
+      bots = game.reg
+      NBOTS = game.regN or #bots
+    end
+  end
   if input.joyTap or input.buttonsPressed["View"] then
     camera.firstPerson = not camera.firstPerson
   end
@@ -6804,15 +6845,27 @@ function start()
   marker = nil
   self.team = 1
   removed = false
-  for k = 1, #foeList do
-    if foeList[k] == self then
-      myIdx = k
-      self.team = 1 + (k % 2)      -- the TEAMS game mode: half of the soldiers are blue, half red
-      -- the number of soldiers of this game (set in the menu at the start): the others are taken out
-      if game ~= nil and game.bots ~= nil and k > game.bots then removeMe() end
+  -- his number: his place in the list of the scene, or the number the random spawn gave him (self.sid)
+  myIdx = self.sid
+  if myIdx == nil then
+    for k = 1, #foeList do
+      if foeList[k] == self then myIdx = k end
     end
+    myIdx = myIdx or 1
+    self.sid = myIdx
   end
+  -- every soldier signs in here: the others (and the player script) read the list when new soldiers drop in
+  if game ~= nil then
+    if game.reg == nil then game.reg = {} end
+    game.reg[myIdx] = self
+    if myIdx > (game.regN or 0) then game.regN = myIdx end
+  end
+  self.team = 1 + (myIdx % 2)      -- the TEAMS game mode: half of the soldiers are blue, half red
+  -- the number of soldiers of this game (set in the menu at the start): the others are taken out (soldiers that dropped in later are not counted)
+  if game ~= nil and game.bots ~= nil and myIdx > game.bots and not string.find(self.name, "^Spawn") then removeMe() end
   home = { x = self.x, z = self.z }
+  self.homeX = self.x      -- the random spawn looks for places near the homes of the soldiers
+  self.homeZ = self.z
   findParts()
   deadT = -1
   swimming = false
@@ -7920,7 +7973,11 @@ function update(dt)
     return
   end
   if removed then return end      -- not in this game
-  if myIdx ~= nil and game ~= nil and game.bots ~= nil and myIdx > game.bots then
+  if (game.rev or 0) ~= (botRev or 0) then
+    botRev = game.rev
+    if game.reg ~= nil then foeList = game.reg end
+  end
+  if myIdx ~= nil and game ~= nil and game.bots ~= nil and myIdx > game.bots and not string.find(self.name, "^Spawn") then
     removeMe()      -- the number of soldiers of this game (menu at the start) is smaller than his number
     return
   end
@@ -9755,12 +9812,84 @@ RULES = {
   playerHealth = 100,     -- your health
   reviveDelay = 6,        -- seconds until you come back
 
+  -- RANDOM SPAWN: new soldiers drop in at random places while you play (not in a multiplayer game). Set spawnEvery = 0 to turn it off.
+  spawnEvery = 20,        -- seconds between two new soldiers
+  spawnMax = SOLDIERS_N,           -- at most this many soldiers alive at the same time (new ones only come when others have died)
+  spawnDistance = 40,     -- a new soldier appears at least this many metres away from you
+
   -- the blue zone: for every phase { seconds to wait, seconds to shrink, radius in metres }. Delete the two dashes to use it.
   -- stages = { { 35, 100, 22 }, { 30, 80, 12 }, { 25, 80, 5 } },
   -- stormDps = { 1.5, 2, 3, 4, 6, 8, 10, 12 },     -- damage per second outside the zone in phase 1, 2, 3 ...
   -- stormShrinkMul = 1.0,                          -- 2 = the zone shrinks twice as slowly
   -- stormWaitMul = 1.0,                            -- 2 = twice as long to wait before it shrinks
 }
+
+-- ===== the random spawn of soldiers (you can change this part too) =====
+-- A new soldier is a copy of a soldier that plays (his body and his script). He appears near the home of another soldier, away from you.
+spawnT = 0
+spawnN = 0
+revPending = false
+
+function update(dt)
+  if revPending then
+    -- one picture later: the other scripts read the list of soldiers again (the new soldier has signed in by now)
+    revPending = false
+    game.rev = (game.rev or 0) + 1
+  end
+  local every = RULES.spawnEvery or 0
+  if every <= 0 or (net ~= nil and net.active) then return end
+  spawnT = spawnT + dt
+  if spawnT < every then return end
+  spawnT = 0
+  trySpawn()
+end
+
+function trySpawn()
+  local list = findAll("ENEMY" .. "-SOLDIER")
+  local alive = 0
+  local tmpl = nil
+  for i = 1, #list do
+    local e = list[i]
+    if not e.dead and e.hp > 0 and not e.gone and e.homeX ~= nil then
+      alive = alive + 1
+      if tmpl == nil then tmpl = e end
+    end
+  end
+  if tmpl == nil or alive >= (RULES.spawnMax or 20) then return end
+  local pl = find("Player")
+  if pl == nil then return end
+  local minD = RULES.spawnDistance or 40
+  local x = nil
+  local z = nil
+  for tries = 1, 30 do
+    local e = list[math.random(#list)]
+    if not e.dead and e.hp > 0 and not e.gone and e.homeX ~= nil then
+      local px = e.homeX + (math.random() - 0.5) * 30
+      local pz = e.homeZ + (math.random() - 0.5) * 30
+      local g = groundHeight(px, pz)
+      local w = waterHeight(px, pz)
+      local dx = px - pl.x
+      local dz = pz - pl.z
+      if g ~= nil and (w == nil or g > w + 0.4) and dx * dx + dz * dz > minD * minD then
+        x = px
+        z = pz
+        break
+      end
+    end
+  end
+  if x == nil then return end
+  spawnN = spawnN + 1
+  local ok, root = pcall(cloneRig, tmpl, "Spawn " .. spawnN, true)
+  if not ok or root == nil then return end
+  root.x = x
+  root.z = z
+  root.y = groundHeight(x, z) + 1.2
+  root.rx = 0
+  root.rz = 0
+  root.ry = math.random() * 360
+  root.sid = (game.regN or #list) + 1
+  revPending = true
+end
 """
 
     private val BR_ZONE = """-- The storm: a see-through blue wall (a ring of flat panels side by side) that closes in. Standing outside it hurts.
