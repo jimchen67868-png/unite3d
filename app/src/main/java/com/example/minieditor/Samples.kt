@@ -1734,7 +1734,7 @@ end
 
 -- a shot of another player: the sound from where he stands (in the right ear), the flash and a tracer
 mpErrShown = false
-MPVER = 7      -- the version of the multiplayer messages: both phones must have the same (load the sample game again on both)
+MPVER = 8      -- the version of the multiplayer messages: both phones must have the same (load the sample game again on both)
 
 -- calls a function of the multiplayer code and shows the first error in the log (so that I can see what went wrong)
 function mpSafe(fn, a, b, c, d)
@@ -2001,6 +2001,51 @@ function remoteCrateLoot(f)
   log("Looted the enemy crate: " .. tostring(f[17] or "") .. " + ammo")
 end
 
+-- the host tells where a vehicle stands and what is left of it (every 2 seconds): a vehicle that nobody drives is put there
+function remoteCarSnap(f)
+  for i = 1, #f do
+    local v = {}
+    for x in string.gmatch(f[i], "[^:]+") do v[#v + 1] = x end
+    if #v >= 9 then
+      local idx = mpCarIndex(v[1])
+      local c = nil
+      if idx > 0 then c = cars[idx] end
+      if c ~= nil and c ~= carObj and (c.mpOwner == nil or c.mpOwner == 0) then
+        local x, y, z = tonumber(v[2]), tonumber(v[3]), tonumber(v[4])
+        local ry, rx, rz = tonumber(v[5]) or 0, tonumber(v[6]) or 0, tonumber(v[7]) or 0
+        local st = math.floor(tonumber(v[9]) or 0)
+        local wrecked = st % 2 == 1
+        local flipped = math.floor(st / 16) % 2 == 1
+        if wrecked then mpWreck(c) end
+        if not wrecked then
+          c.onFire = math.floor(st / 2) % 2 == 1
+          c.smoking = math.floor(st / 4) % 2 == 1
+          c.engineOff = math.floor(st / 8) % 2 == 1
+          if c.onFire then c.fireT = 999 end      -- the host says when it blows
+          c.vhp = tonumber(v[8]) or c.vhp
+        end
+        if flipped then c.flipped = true end
+        if x ~= nil and y ~= nil and z ~= nil then
+          local dx, dz = c.x - x, c.z - z
+          local d = math.sqrt(dx * dx + dz * dz) + math.abs(c.y - y) * 0.5
+          local da = math.abs((ry - c.ry + 180) % 360 - 180)
+          if d > 1.5 or da > 12 or wrecked or flipped then
+            local old = c.mpT
+            c.mpOwner = 0      -- it is put where the host says (the vehicle script follows mpT)
+            c.mpSnap = true
+            c.mpT = { x = x, y = y, z = z, ry = ry, rx = rx, rz = rz, vx = 0, vy = 0, vz = 0, ws = 0, a1 = 0, a2 = 0, a3 = 0, n = ((old and old.n) or 0) + 1 }
+          elseif c.mpSnap and c.mpOwner == 0 then
+            -- it stands where the host says: free again
+            c.mpOwner = nil
+            c.mpT = nil
+            c.mpSnap = nil
+          end
+        end
+      end
+    end
+  end
+end
+
 -- the shell of the tank of another player: it flies like yours (it ends where the blast of his phone comes)
 function remoteShell(f)
   local x, y, z = tonumber(f[1]), tonumber(f[2]), tonumber(f[3])
@@ -2250,6 +2295,7 @@ function mpHandle(m)
   local id = tonumber(sid)
   if body == "__joined" then
     log("Player " .. id .. " joined the game")
+    mpCarT = 0      -- the new player gets the state of the vehicles at once
     return
   elseif body == "__left" then
     removeRemote(id)
@@ -2362,6 +2408,8 @@ function mpHandle(m)
       e.hitByPlayer = false
       e.lastRemote = id
     end
+  elseif kind == "N" then
+    if id == 1 and not net.isHost then mpSafe(remoteCarSnap, f) end
   elseif kind == "V" then
     local rv = remotes[id]
     if rv ~= nil then rv.ver = tonumber(f[1]) end
@@ -2605,6 +2653,35 @@ function updateMultiplayer(dt)
           if cnt >= 8 then
             net.send(out)
             out = "B," .. mpBotN
+            cnt = 0
+          end
+        end
+      end
+      if cnt > 0 then net.send(out) end
+    end
+  end
+  -- the host tells where all the vehicles stand and what is left of them (a player who joins again gets the same vehicles)
+  if net.isHost and cars ~= nil then
+    mpCarT = (mpCarT or 0) - dt
+    if mpCarT <= 0 then
+      mpCarT = 2
+      local out = "N"
+      local cnt = 0
+      for i = 1, #cars do
+        local c = cars[i]
+        if c ~= nil and c.mpOwner == nil and c ~= carObj then
+          local st = 0
+          if c.wrecked then st = st + 1 end
+          if c.onFire then st = st + 2 end
+          if c.smoking then st = st + 4 end
+          if c.engineOff then st = st + 8 end
+          if c.flipped then st = st + 16 end
+          local nm = string.gsub(tostring(c.name), ",", " ")
+          out = out .. "," .. nm .. ":" .. mpr2(c.x) .. ":" .. mpr2(c.y) .. ":" .. mpr2(c.z) .. ":" .. mpr2(c.ry or 0) .. ":" .. mpr2(c.rx or 0) .. ":" .. mpr2(c.rz or 0) .. ":" .. math.floor(c.vhp or 0) .. ":" .. st
+          cnt = cnt + 1
+          if cnt >= 6 then
+            net.send(out)
+            out = "N"
             cnt = 0
           end
         end
@@ -4256,7 +4333,31 @@ function blowUp(c)
   c.g = 0.05
   c.b = 0.05
   log("A " .. vehKind(c) .. " blew up!")
-  explode(c.x, c.y + 0.6, c.z, 11, 240, 130)
+  if mpOn and not net.isHost then
+    -- only the host tells the other phones about the blast of a vehicle (else every phone would tell it)
+    mpNetBlast = true
+    explode(c.x, c.y + 0.6, c.z, 11, 240, 130)
+    mpNetBlast = false
+  else
+    explode(c.x, c.y + 0.6, c.z, 11, 240, 130)
+  end
+end
+
+-- a wrecked vehicle as the host tells it (the same look as after blowUp, without a second blast)
+function mpWreck(c)
+  if c.wrecked then return end
+  c.wrecked = true
+  c.vhp = 0
+  c.smoking = false
+  c.onFire = false
+  c.burn = 30
+  if carObj ~= nil and carObj.name == c.name then leaveCar(true) end
+  local gl = find(c.name .. " glass")
+  if gl ~= nil then gl.opacity = 0 end
+  c.glassGone = true
+  c.r = 0.05
+  c.g = 0.05
+  c.b = 0.05
 end
 
 -- like PUBG: at 0 health the engine dies and catches fire and the vehicle explodes 5 seconds later (get out!);
@@ -4392,7 +4493,7 @@ function updateWrecks(dt)
     local c = cars[i]
     if c ~= nil and c.onFire and not c.wrecked then
       c.fireT = (c.fireT or 5) - dt
-      if c.fireT <= 0 then blowUp(c) end
+      if c.fireT <= 0 and not (mpOn and not net.isHost) then blowUp(c) end      -- on the other phones the host says when it blows
     end
   end
   vehFxT = vehFxT - dt
