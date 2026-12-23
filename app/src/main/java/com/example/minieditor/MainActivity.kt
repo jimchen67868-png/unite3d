@@ -926,8 +926,9 @@ end
 
     private fun loadBattleSample(mode: Int) {
         val large = mode >= 1
-        val go = {
-            Samples.battleRoyale(scene, mode, wheelModel())
+        val normal = if (mode == 4) 16 else if (mode >= 2) 15 else if (mode == 1) 14 else 8      // the usual number of soldiers of this map
+        val go = { soldiers: Int ->
+            Samples.battleRoyale(scene, mode, wheelModel(), soldiers)
             SoundGen.install(soundsDir())
             val pl = scene.objects.firstOrNull { it.name == "Player" }
             editor.renderer.dist = 7f
@@ -938,16 +939,19 @@ end
             editor.refresh()
             toast((if (mode == 4) "Battle Royale MEGA (1400 x 1400, roads and cars: stand next to a car and tap DRIVE)" else if (mode == 3) "Battle Royale GIANT (800 x 800, tall houses, doors, towers, lakes)" else if (mode == 2) "Battle Royale HUGE (hills, watchtowers, deep lakes)" else if (large) "Battle Royale (large map, 20 enemies)" else "Battle Royale") + " loaded - tap Play. Joystick moves, drag the screen to look, hold Fire to shoot.")
         }
-        if (scene.objects.isEmpty()) {
-            go()
-        } else {
-            AlertDialog.Builder(this)
-                .setTitle(if (mode == 4) "Load Battle Royale (MEGA map)?" else if (mode == 3) "Load Battle Royale (GIANT map)?" else if (mode == 2) "Load Battle Royale (HUGE map)?" else if (large) "Load Battle Royale (large map)?" else "Load Battle Royale?")
-                .setMessage("This replaces the current scene. Use File > Export scene zip first if you want to keep it.")
-                .setPositiveButton("Load") { _, _ -> go() }
-                .setNegativeButton("Cancel", null)
-                .show()
-        }
+        // how many soldiers: the usual number, or more (every soldier is a person made of about 40 parts: many soldiers need a fast phone)
+        val et = android.widget.EditText(this)
+        et.inputType = android.text.InputType.TYPE_CLASS_NUMBER
+        et.setText(normal.toString())
+        et.setSelection(et.text.length)
+        val warn = if (scene.objects.isEmpty()) "" else "This replaces the current scene. Use File > Export scene zip first if you want to keep it.\n\n"
+        AlertDialog.Builder(this)
+            .setTitle(if (mode == 4) "Load Battle Royale (MEGA map)?" else if (mode == 3) "Load Battle Royale (GIANT map)?" else if (mode == 2) "Load Battle Royale (HUGE map)?" else if (large) "Load Battle Royale (large map)?" else "Load Battle Royale?")
+            .setMessage(warn + "How many soldiers? (usual for this map: " + normal + ". In the game menu and in the object Game Rules you can play with fewer, never with more than the scene has.)")
+            .setView(et)
+            .setPositiveButton("Load") { _, _ -> go((et.text.toString().toIntOrNull() ?: normal).coerceIn(1, 200)) }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun loadCampfireSample() {

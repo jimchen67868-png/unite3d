@@ -9741,7 +9741,7 @@ end
 -- The menu at the start of the game shows mode, soldiers, revive and kill goal as the starting choice (you can still change them there).
 RULES = {
   mode = "royale",        -- "royale" (the soldiers also shoot at each other), "hunt" (they only hunt you), "teams" (blue against red), "free" (no blue zone)
-  soldiers = SOLDIERS_N,           -- how many soldiers play (at most as many as the scene has: SOLDIERS_N now)
+  soldiers = SOLDIERS_N,           -- how many soldiers play (at most as many as the scene has: SOLDIERS_N now; for more, load the sample game again and type a bigger number)
   revive = 0,             -- how often you and the soldiers come back after dying (0 = never, 99 = always)
   killGoal = 0,           -- the first to this many kills wins (0 = no goal)
 
@@ -10893,7 +10893,7 @@ end
      * Battle Royale. mode 0 = small island, 1 = large map (300 x 300, 16 houses, 20 enemies),
      * 2 = HUGE map (500 x 500, tall hills, deep lakes, watchtowers with stairs, 22 enemies).
      */
-    fun battleRoyale(scene: Scene, mode: Int = 0, wheel: ModelData? = null) {
+    fun battleRoyale(scene: Scene, mode: Int = 0, wheel: ModelData? = null, soldiers: Int = 0) {
         val large = mode >= 1
         val huge = mode >= 2
         val giant = mode >= 3
@@ -10915,7 +10915,7 @@ end
         val nTowers = if (mega) 6 else 4
         val towerGap = if (mega) 150.0 else if (giant) 110.0 else 70.0
         val nTrees = if (mega) 110 else if (giant) 80 else if (huge) 90 else if (large) 110 else 40
-        val nBots = if (mega) 16 else if (giant) 15 else if (huge) 15 else if (large) 14 else 8
+        val nBots = if (soldiers > 0) soldiers else if (mega) 16 else if (giant) 15 else if (huge) 15 else if (large) 14 else 8      // soldiers = the number typed when the sample game is loaded
         val nExtraLoot = if (mega) 40 else if (giant) 28 else if (huge) 22 else if (large) 14 else 6
         val rulesScript = BR_RULES.replace("SOLDIERS_N", nBots.toString())
         val doorScript = BR_DOOR.replace("local NBOTS = 8", "local NBOTS = " + nBots)
