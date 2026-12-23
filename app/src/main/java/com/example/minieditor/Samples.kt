@@ -6192,6 +6192,12 @@ function update(dt)
     if self.car == nil then
       local c = nearestCar()
       if c ~= nil then
+        if c.mpOwner == 0 then
+          -- only the host's sync holds it (nobody drives it): it is yours
+          c.mpOwner = nil
+          c.mpT = nil
+          c.mpSnap = nil
+        end
         if c.mpOwner ~= nil then
           enterCar(c, 2)
           log("Another player drives this vehicle: you sit beside him")
@@ -6203,7 +6209,7 @@ function update(dt)
       end
     elseif self.seat == 1 then
       leaveCar()
-    elseif carObj ~= nil and carObj.mpOwner ~= nil then
+    elseif carObj ~= nil and carObj.mpOwner ~= nil and carObj.mpOwner ~= 0 then
       log("Another player drives this vehicle")
     else
       self.seat = 1
@@ -6215,7 +6221,7 @@ function update(dt)
       if c ~= nil then enterCar(c, 2) else log("No car close enough - walk up to a car and tap DRIVE or SEAT") end
     else
       self.seat = self.seat % (carObj.nseats or 4) + 1
-      if self.seat == 1 and carObj.mpOwner ~= nil then self.seat = self.seat % (carObj.nseats or 4) + 1 end
+      if self.seat == 1 and carObj.mpOwner ~= nil and carObj.mpOwner ~= 0 then self.seat = self.seat % (carObj.nseats or 4) + 1 end
       log("Now in the " .. seatName(self.seat))
     end
   elseif input.jumpPressed and self.car ~= nil then
@@ -8037,6 +8043,7 @@ function puppetUpdate(dt)
     deadT = -1
     self.rx = 0
   end
+  self.hp = cfgv("botHealth", 60)      -- the host decides when he dies: here he can always be hit while he lives (else bullets would fly through him)
   local k = math.min(1, dt * 10)
   local e = math.min(puppetAge or 0, 0.25)
   self.x = self.x + (rec.x + rec.vx * e - self.x) * k
