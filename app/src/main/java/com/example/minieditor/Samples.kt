@@ -1734,7 +1734,7 @@ end
 
 -- a shot of another player: the sound from where he stands (in the right ear), the flash and a tracer
 mpErrShown = false
-MPVER = 8      -- the version of the multiplayer messages: both phones must have the same (load the sample game again on both)
+MPVER = 9      -- the version of the multiplayer messages: both phones must have the same (load the sample game again on both)
 
 -- calls a function of the multiplayer code and shows the first error in the log (so that I can see what went wrong)
 function mpSafe(fn, a, b, c, d)
@@ -2410,6 +2410,10 @@ function mpHandle(m)
     end
   elseif kind == "N" then
     if id == 1 and not net.isHost then mpSafe(remoteCarSnap, f) end
+  elseif kind == "VH" then
+    -- a player on another phone damaged a vehicle: the host decides what happens to it (it burns, it blows up for everybody)
+    local hc = cars[mpCarIndex(f[1])]
+    if net.isHost and hc ~= nil and not hc.wrecked then hurtVehicle(hc, tonumber(f[2]) or 0, f[3] == "1") end
   elseif kind == "V" then
     local rv = remotes[id]
     if rv ~= nil then rv.ver = tonumber(f[1]) end
@@ -4367,10 +4371,18 @@ function hurtVehicle(c, dmg, big)
   local k = vehKind(c)
   local full = VEH_HP[k] or 900
   if c.vhp == nil then c.vhp = full end
+  if mpOn and not net.isHost and not mpNetBlast then
+    -- the host decides when a vehicle blows up: tell him what you did to it
+    net.sendR("VH," .. string.gsub(tostring(c.name), ",", " ") .. "," .. mpr2(dmg) .. "," .. (big and 1 or 0))
+  end
   c.vhp = c.vhp - dmg
   if c.vhp <= 0 then
     if big or k == "heli" or k == "plane" then
-      blowUp(c)
+      if mpOn and not net.isHost then
+        mpWreck(c)      -- here only the look of a wreck; the blast comes from the host
+      else
+        blowUp(c)
+      end
     elseif not c.onFire then
       c.onFire = true
       c.fireT = 5
