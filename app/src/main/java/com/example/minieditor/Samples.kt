@@ -1734,7 +1734,7 @@ end
 
 -- a shot of another player: the sound from where he stands (in the right ear), the flash and a tracer
 mpErrShown = false
-MPVER = 9      -- the version of the multiplayer messages: both phones must have the same (load the sample game again on both)
+MPVER = 10      -- the version of the multiplayer messages: both phones must have the same (load the sample game again on both)
 
 -- calls a function of the multiplayer code and shows the first error in the log (so that I can see what went wrong)
 function mpSafe(fn, a, b, c, d)
@@ -2025,6 +2025,10 @@ function remoteCarSnap(f)
           c.vhp = tonumber(v[8]) or c.vhp
         end
         if flipped then c.flipped = true end
+        if #v >= 11 then
+          mpApplyGlass(c, math.floor(tonumber(v[10]) or 0))
+          mpApplyTires(c, math.floor(tonumber(v[11]) or 0))
+        end
         if x ~= nil and y ~= nil and z ~= nil then
           local dx, dz = c.x - x, c.z - z
           local d = math.sqrt(dx * dx + dz * dz) + math.abs(c.y - y) * 0.5
@@ -2410,6 +2414,12 @@ function mpHandle(m)
     end
   elseif kind == "N" then
     if id == 1 and not net.isHost then mpSafe(remoteCarSnap, f) end
+  elseif kind == "VG" then
+    local gc = cars[mpCarIndex(f[1])]
+    if net.isHost and gc ~= nil then mpGlassHit(gc) end
+  elseif kind == "VT" then
+    local tc = cars[mpCarIndex(f[1])]
+    if net.isHost and tc ~= nil then mpTireHit(tc, tonumber(f[2])) end
   elseif kind == "VH" then
     -- a player on another phone damaged a vehicle: the host decides what happens to it (it burns, it blows up for everybody)
     local hc = cars[mpCarIndex(f[1])]
@@ -2681,7 +2691,8 @@ function updateMultiplayer(dt)
           if c.engineOff then st = st + 8 end
           if c.flipped then st = st + 16 end
           local nm = string.gsub(tostring(c.name), ",", " ")
-          out = out .. "," .. nm .. ":" .. mpr2(c.x) .. ":" .. mpr2(c.y) .. ":" .. mpr2(c.z) .. ":" .. mpr2(c.ry or 0) .. ":" .. mpr2(c.rx or 0) .. ":" .. mpr2(c.rz or 0) .. ":" .. math.floor(c.vhp or 0) .. ":" .. st
+          out = out .. "," .. nm .. ":" .. mpr2(c.x) .. ":" .. mpr2(c.y) .. ":" .. mpr2(c.z) .. ":" .. mpr2(c.ry or 0) .. ":" .. mpr2(c.rx or 0) .. ":" .. mpr2(c.rz or 0) .. ":" .. math.floor(c.vhp or 0) .. ":" .. st .. ":" .. (c.glassGone and 2 or (c.glassHits or 0)) .. ":" ..
+            ((c.flat1 and 1 or 0) + (c.flat2 and 2 or 0) + (c.flat3 and 4 or 0) + (c.flat4 and 8 or 0))
           cnt = cnt + 1
           if cnt >= 6 then
             net.send(out)
@@ -4347,6 +4358,50 @@ function blowUp(c)
   end
 end
 
+-- the state of the glass (0 whole, 1 cracked, 2 broken) as the host tells it: only goes up
+function mpApplyGlass(c, hits)
+  if hits <= (c.glassHits or 0) and not (hits >= 2 and not c.glassGone) then return end
+  local gl = find(c.name .. " glass")
+  if hits >= 2 then
+    c.glassGone = true
+    if gl ~= nil then gl.opacity = 0 end
+  elseif hits == 1 and gl ~= nil then
+    gl.opacity = 0.4
+    gl.r = 0.85
+    gl.g = 0.9
+    gl.b = 0.95
+  end
+  if hits > (c.glassHits or 0) then c.glassHits = hits end
+end
+
+-- the tyres that are flat (a number: 1 = front left, 2 = front right, 4 = rear left, 8 = rear right)
+function mpApplyTires(c, mask)
+  for i = 1, 4 do
+    if math.floor(mask / (2 ^ (i - 1))) % 2 == 1 and not c["flat" .. i] then
+      c["flat" .. i] = true
+      c.wheelsDirty = true
+    end
+  end
+end
+
+-- a hit on the glass or a tyre of a vehicle by a player on another phone (the host counts it)
+function mpGlassHit(c)
+  if c.glassGone then return end
+  mpApplyGlass(c, math.min(2, (c.glassHits or 0) + 1))
+  mpCarT = 0
+end
+
+function mpTireHit(c, i)
+  if i == nil or i < 1 or i > 4 or c["flat" .. i] then return end
+  local h = (c["tireHits" .. i] or 0) + 1
+  c["tireHits" .. i] = h
+  if h >= 3 then
+    c["flat" .. i] = true
+    c.wheelsDirty = true
+  end
+  mpCarT = 0
+end
+
 -- a wrecked vehicle as the host tells it (the same look as after blowUp, without a second blast)
 function mpWreck(c)
   if c.wrecked then return end
@@ -4410,6 +4465,8 @@ function tireShot(c, lx, ly, lz, px, py, pz, ux, uy, uz)
   if c["flat" .. i] then return true end
   local h = (c["tireHits" .. i] or 0) + 1
   c["tireHits" .. i] = h
+  if mpOn and net.isHost then mpCarT = 0 end
+  if mpOn and not net.isHost then net.sendR("VT," .. string.gsub(tostring(c.name), ",", " ") .. "," .. i) end      -- the host counts the hit too
   puff(px, py, pz, 0.15, 0.15, 0.15, 0.25, 1.5, 0.5, 0.35, 0.6)
   if h >= 3 then
     c["flat" .. i] = true
@@ -4430,6 +4487,8 @@ function glassShot(c, lx, ly, px, py, pz, ux, uy, uz)
   if ly < g[1] or ly > g[2] or math.abs(lx) > g[3] then return end
   local gl = find(c.name .. " glass")
   c.glassHits = (c.glassHits or 0) + 1
+  if mpOn and net.isHost then mpCarT = 0 end
+  if mpOn and not net.isHost then net.sendR("VG," .. string.gsub(tostring(c.name), ",", " ")) end      -- the host counts the hit too
   if c.glassHits < 2 then
     if gl ~= nil then
       gl.opacity = 0.4
