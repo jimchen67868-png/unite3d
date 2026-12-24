@@ -5556,7 +5556,7 @@ function explode(x, y, z, R, dmgB, dmgP, fromBot)
   dmgB = dmgB or 200
   dmgP = dmgP or 100
   -- the blast is told to the other phones: yours, and (on the host) the ones of the soldiers; one that came from another phone is not told again
-  if mpOn and not mpNetBlast and (not fromBot or net.isHost) then net.sendR("X," .. mpr2(x) .. "," .. mpr2(y) .. "," .. mpr2(z) .. "," .. R .. "," .. dmgP .. "," .. dmgB) end
+  if mpOn and not mpNetBlast and (not fromBot or net.isHost) then net.sendR("X," .. mpr2(x) .. "," .. mpr2(y) .. "," .. mpr2(z) .. "," .. R .. "," .. dmgP .. "," .. (net.isHost and dmgB or 0)) end
   playSound("boom", 1, 0.9 + math.random() * 0.2)
   -- the vehicles near the blast take damage (full in the middle, less and less out to the edge)
   for i = 1, #cars do
@@ -5574,7 +5574,8 @@ function explode(x, y, z, R, dmgB, dmgP, fromBot)
       end
     end
   end
-  for k = 1, (fromBot and 0 or NBOTS) do
+  local hurtBots = (not fromBot) or (blastBy ~= nil and game ~= nil and game.mode ~= 1)
+  for k = 1, (hurtBots and NBOTS or 0) do
     local e = bots[k]
     if e ~= nil and not e.dead and e.hp > 0 then
       local dx, dy, dz = e.x - x, e.y - y, e.z - z
@@ -5591,6 +5592,8 @@ function explode(x, y, z, R, dmgB, dmgP, fromBot)
           e.lastAttacker = nil
           e.hitByPlayer = true
           e.lastRemote = nil
+          -- the soldiers are run by the host: what your blast does to them on your screen is told to the host (like a bullet)
+          if mpOn and not net.isHost and not mpNetBlast then net.sendR("BH," .. k .. "," .. mpr2(dmg)) end
         elseif blastBy ~= nil and blastBy ~= e then
           e.lastAttacker = blastBy
           e.hitByPlayer = false
