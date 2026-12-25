@@ -1734,7 +1734,7 @@ end
 
 -- a shot of another player: the sound from where he stands (in the right ear), the flash and a tracer
 mpErrShown = false
-MPVER = 11      -- the version of the multiplayer messages: both phones must have the same (load the sample game again on both)
+MPVER = 12      -- the version of the multiplayer messages: both phones must have the same (load the sample game again on both)
 
 -- calls a function of the multiplayer code and shows the first error in the log (so that I can see what went wrong)
 function mpSafe(fn, a, b, c, d)
@@ -3457,12 +3457,56 @@ end
 
 ROADLOOK = { 4, 8, 14, 22, 35, 50 }      -- how far ahead (m) the first person view in a vehicle looks at the ground
 
+-- the driver of a car, a bike or a tank runs over people in front of him: players on other phones and soldiers
+-- (the hit of a player is told to his phone like a bullet; the tank also crushes soldiers in its own script)
+function runOverCheck(c, dt)
+  local kind = c.kind
+  if kind == "heli" or kind == "plane" or kind == "boat" then return end
+  local sp = math.abs(c.speed or 0)
+  local need = 7
+  if kind == "bike" then need = 6 elseif kind == "tank" then need = 2.5 end
+  if sp < need then return end
+  local rr = math.rad(c.ry or 0)
+  local cx, cz = c.x - math.sin(rr) * 1.6, c.z - math.cos(rr) * 1.6
+  local dmg = math.min(140, (sp - need + 4) * 12)
+  if kind == "tank" then dmg = 140 end
+  local now = time or 0
+  for id, r in pairs(remotes) do
+    if r.alive and r.veh == nil and math.abs(r.y - c.y) < 2.5 and not (teamMode() and teamOfId(id) == myTeam()) and (r.runT or 0) <= now then
+      local ex, ez = r.x - cx, r.z - cz
+      if ex * ex + ez * ez < 3.2 then
+        r.runT = now + 0.7
+        net.sendR("H," .. id .. "," .. math.floor(dmg) .. ",chest")
+        log("You ran over player " .. id .. "!")
+      end
+    end
+  end
+  if kind ~= "tank" then
+    for k = 1, NBOTS do
+      local e = bots[k]
+      if e ~= nil and not e.dead and e.hp > 0 and math.abs(e.y - c.y) < 2.5 and (e.runT or 0) <= now then
+        local ex, ez = e.x - cx, e.z - cz
+        if ex * ex + ez * ez < 3.2 then
+          e.runT = now + 0.7
+          e.hp = e.hp - dmg
+          e.lastAttacker = nil
+          e.hitByPlayer = true
+          e.lastRemote = nil
+          if mpOn and not net.isHost then net.sendR("BH," .. k .. "," .. mpr2(dmg)) end
+          if e.hp <= 0 then log("Enemy run over!") end
+        end
+      end
+    end
+  end
+end
+
 function carRide(dt)
   local c = carObj
   if c == nil then
     leaveCar(true)
     return
   end
+  if (self.seat or 1) == 1 then runOverCheck(c, dt) end
   local st = seatDef(c, self.seat or 1)
   -- first person in a car, a bike or a tank: the view looks along the road, like a driver does. It tips up or down with the slope of the
   -- ground 12 m ahead (flat ground: no change; going up a hill the view goes up and sees the hill, over a crest it goes down).
@@ -12265,9 +12309,26 @@ end
                     if (minOf(ga, gb, gm) < seaY + 0.5f) continue                      // no road through the lakes
                     if (houses.any { Math.abs(it[0] - mx) < it[5] / 2f + 5f && Math.abs(it[1] - mz) < it[6] / 2f + 5f }) continue   // none through a house
                     val y = maxOf((ga + gb) / 2f, gm) + 0.14f
-                    val rd = mk(scene, Shape.CUBE, "Road " + (++roadCount), mx, y, mz, roadW, 0.25f, seg + 0.8f, asphalt)
+                    val slope = Math.atan2((gb - ga).toDouble(), seg.toDouble())
+                    val cosS = Math.cos(slope).toFloat()
+                    // the road piece is a straight box on ground that is not straight: it must reach down to the lowest ground under it, else
+                    // there is a gap under it (you can see through, under the road, at lakes and hollows)
+                    val perpX = dz / len * (roadW / 2f)
+                    val perpZ = -dx / len * (roadW / 2f)
+                    var lowest = Float.MAX_VALUE
+                    for (q in 0..8) {
+                        val tx = ax + (bx - ax) * q / 8f
+                        val tz = az + (bz - az) * q / 8f
+                        for (sd in -1..1) {
+                            val gh = ground(tx + perpX * sd, tz + perpZ * sd) ?: continue
+                            if (gh < lowest) lowest = gh
+                        }
+                    }
+                    val topY = y + 0.125f * cosS
+                    val thick = maxOf(0.25f, topY - (lowest - 0.4f))
+                    val rd = mk(scene, Shape.CUBE, "Road " + (++roadCount), mx, topY - thick / 2f * cosS, mz, roadW, thick, seg + 0.8f, asphalt)
                     rd.ry = yaw
-                    rd.rx = -Math.toDegrees(Math.atan2((gb - ga).toDouble(), seg.toDouble())).toFloat()
+                    rd.rx = -Math.toDegrees(slope).toFloat()
                     rd.shadow = false
                     roadPieces.add(floatArrayOf(mx, mz, yaw))
                 }
