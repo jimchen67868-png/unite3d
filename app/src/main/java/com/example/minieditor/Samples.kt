@@ -1734,7 +1734,7 @@ end
 
 -- a shot of another player: the sound from where he stands (in the right ear), the flash and a tracer
 mpErrShown = false
-MPVER = 10      -- the version of the multiplayer messages: both phones must have the same (load the sample game again on both)
+MPVER = 11      -- the version of the multiplayer messages: both phones must have the same (load the sample game again on both)
 
 -- calls a function of the multiplayer code and shows the first error in the log (so that I can see what went wrong)
 function mpSafe(fn, a, b, c, d)
@@ -2414,6 +2414,8 @@ function mpHandle(m)
     end
   elseif kind == "N" then
     if id == 1 and not net.isHost then mpSafe(remoteCarSnap, f) end
+  elseif kind == "VF" then
+    mpSafe(remoteVehFx, f)
   elseif kind == "VG" then
     local gc = cars[mpCarIndex(f[1])]
     if net.isHost and gc ~= nil then mpGlassHit(gc) end
@@ -4358,6 +4360,36 @@ function blowUp(c)
   end
 end
 
+-- the glass pieces, the smoke and the sound of a hit on a vehicle: told to the other phones (1 glass cracks, 2 glass breaks, 3 tyre hit, 4 tyre bursts)
+function mpVehFx(kind, px, py, pz, ux, uy, uz)
+  if mpOn then net.send("VF," .. kind .. "," .. mpr2(px) .. "," .. mpr2(py) .. "," .. mpr2(pz) .. "," .. mpr2(ux) .. "," .. mpr2(uy) .. "," .. mpr2(uz)) end
+end
+
+function remoteVehFx(f)
+  local kind = tonumber(f[1])
+  local px, py, pz = tonumber(f[2]), tonumber(f[3]), tonumber(f[4])
+  local ux, uy, uz = tonumber(f[5]) or 0, tonumber(f[6]) or 0, tonumber(f[7]) or 1
+  if kind == nil or px == nil or py == nil or pz == nil then return end
+  local hx, hz = px - self.x, pz - self.z
+  local d = math.sqrt(hx * hx + hz * hz)
+  if d > 150 then return end
+  local vol = math.max(0.1, 1 - d / 120)
+  if kind == 1 then
+    for i = 1, 4 do chunk(px, py, pz, 0.7, 0.85, 0.95, 0.04, 2.5, 2, 0.7, -ux, -uy, -uz) end
+    playSound("hit", 0.6 * vol, 1.8, panToMe(px, pz))
+  elseif kind == 2 then
+    for i = 1, 14 do chunk(px, py, pz, 0.7, 0.85, 0.95, 0.06, 3.5, 3, 1, -ux, -uy, -uz) end
+    playSound("hit", 0.8 * vol, 2, panToMe(px, pz))
+  elseif kind == 3 then
+    puff(px, py, pz, 0.15, 0.15, 0.15, 0.25, 1.5, 0.5, 0.35, 0.6)
+    playSound("hit", 0.5 * vol, 1.2, panToMe(px, pz))
+  elseif kind == 4 then
+    puff(px, py, pz, 0.15, 0.15, 0.15, 0.25, 1.5, 0.5, 0.35, 0.6)
+    for k = 1, 5 do chunk(px, py, pz, 0.08, 0.08, 0.08, 0.06, 2.5, 2, 0.7, -ux, -uy, -uz) end
+    playSound("hit", 0.9 * vol, 0.5, panToMe(px, pz))
+  end
+end
+
 -- the state of the glass (0 whole, 1 cracked, 2 broken) as the host tells it: only goes up
 function mpApplyGlass(c, hits)
   if hits <= (c.glassHits or 0) and not (hits >= 2 and not c.glassGone) then return end
@@ -4474,8 +4506,10 @@ function tireShot(c, lx, ly, lz, px, py, pz, ux, uy, uz)
     playSound("hit", 0.9, 0.5)
     for k = 1, 5 do chunk(px, py, pz, 0.08, 0.08, 0.08, 0.06, 2.5, 2, 0.7, -ux, -uy, -uz) end
     log("A tyre burst! The car is hard to drive")
+    mpVehFx(4, px, py, pz, ux, uy, uz)
   else
     playSound("hit", 0.5, 1.2)
+    mpVehFx(3, px, py, pz, ux, uy, uz)
   end
   return true
 end
@@ -4498,12 +4532,14 @@ function glassShot(c, lx, ly, px, py, pz, ux, uy, uz)
     end
     for i = 1, 4 do chunk(px, py, pz, 0.7, 0.85, 0.95, 0.04, 2.5, 2, 0.7, -ux, -uy, -uz) end
     playSound("hit", 0.6, 1.8)
+    mpVehFx(1, px, py, pz, ux, uy, uz)
   else
     c.glassGone = true
     if gl ~= nil then gl.opacity = 0 end
     for i = 1, 14 do chunk(px, py, pz, 0.7, 0.85, 0.95, 0.06, 3.5, 3, 1, -ux, -uy, -uz) end
     playSound("hit", 0.8, 2)
     log("The glass broke")
+    mpVehFx(2, px, py, pz, ux, uy, uz)
   end
 end
 
