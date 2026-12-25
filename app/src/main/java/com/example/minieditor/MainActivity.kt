@@ -146,6 +146,8 @@ class MainActivity : Activity(), SensorEventListener {
     private var btnHeld: Map<String, Boolean> = emptyMap()
     private var btnPressed: Map<String, Boolean> = emptyMap()
     private lateinit var viewButton: Button
+    private lateinit var logButton: Button
+    private var logMode = 0      // 0 = the log and the info line, 1 = only the info line, 2 = neither
     private lateinit var cameraButton: Button
     private var fpTarget: SceneObject? = null
     private var camTargetName = "Player"
@@ -451,6 +453,9 @@ end
         playButton = btn("Play") { togglePlay() }
         playButton.setBackgroundColor(0xFF2E8B57.toInt())
         viewButton = btn("1st person") { toggleFirstPerson() }
+        logMode = getSharedPreferences("layout", MODE_PRIVATE).getInt("logMode", 0).coerceIn(0, 2)
+        logButton = btn(logLabel()) { cycleLog() }
+        showLog()      // the saved choice (log hidden or not) is used from the start
         cameraButton = btn("Camera") { showCameraMenu() }
         importButton = btn("Import", true) { showImportMenu() }
         buildButton = btn("+Build", true) { showBuildMenu() }
@@ -474,7 +479,7 @@ end
                     fileButton
                 ),
                 // 1 Play
-                row(playButton, viewButton),
+                row(playButton, viewButton, logButton),
                 // 2 Add
                 LinearLayout(this@MainActivity).apply {
                     orientation = LinearLayout.VERTICAL
@@ -1246,7 +1251,18 @@ end
 
     private fun showLog() {
         consoleView.text = logLines.joinToString("\n")
-        consoleView.visibility = if (logLines.isEmpty()) View.GONE else View.VISIBLE
+        consoleView.visibility = if (logLines.isEmpty() || logMode >= 1) View.GONE else View.VISIBLE
+        info.visibility = if (logMode >= 2) View.GONE else View.VISIBLE
+    }
+
+    private fun logLabel(): String = when (logMode) { 0 -> "Log: All"; 1 -> "Log: Info"; else -> "Log: Off" }
+
+    /** The green log lines and the grey info line cover the screen while you play: tap to hide the log, then the info line too. */
+    private fun cycleLog() {
+        logMode = (logMode + 1) % 3
+        getSharedPreferences("layout", MODE_PRIVATE).edit().putInt("logMode", logMode).apply()
+        logButton.text = logLabel()
+        showLog()
     }
 
     /** One log line about Android accessibility features: their touch filters can cancel two-finger touches. */

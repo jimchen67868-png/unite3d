@@ -64,10 +64,20 @@ class ScriptEngine(private val scene: Scene, private val log: (String) -> Unit) 
     private var fired = false
     private val nameIndex = HashMap<String, SceneObject>()   // find() looks names up here first
 
+    private val scriptSpawns = HashSet<SceneObject>()      // objects made by cloneRig(..., true): their script starts when they appear
+
     private fun flushSpawns() {
         if (pendingSpawn.isEmpty()) return
+        val added = ArrayList(pendingSpawn)
         scene.objects.addAll(pendingSpawn)
         pendingSpawn.clear()
+        for (o in added) {
+            if (scriptSpawns.remove(o)) {
+                val t = tables[o] ?: continue
+                val inst = startInstance(o, t) ?: continue
+                callFn(inst, "start", null)
+            }
+        }
     }
     private val prev = HashMap<SceneObject, FloatArray>()
     private val grounded = HashSet<SceneObject>()
@@ -278,6 +288,7 @@ class ScriptEngine(private val scene: Scene, private val log: (String) -> Unit) 
         override fun invoke(args: Varargs): Varargs {
             val src = tableOwner[args.arg(1).checktable()] ?: throw LuaError("cloneRig: give an object")
             val newName = args.optjstring(2, src.name + " copy")
+            val withScript = args.optboolean(3, false)
             val list = ArrayList<SceneObject>()
             list.add(src)
             var i = 0
@@ -302,6 +313,12 @@ class ScriptEngine(private val scene: Scene, private val log: (String) -> Unit) 
                 c.pattern = o.pattern
                 c.photo = o.photo
                 c.collider = 0
+                if (o === src && withScript) {
+                    c.script = src.script      // a soldier that plays on his own: his script starts when he appears
+                    c.collider = src.collider
+                    scriptSpawns.add(c)
+                }
+                if (!nameIndex.containsKey(nm)) nameIndex[nm] = c
                 Rig.ensureUid(c)
                 if (o !== src) {
                     val par = list.firstOrNull { it.uid == o.parentId }?.let { map[it] }
@@ -827,6 +844,50 @@ class ScriptEngine(private val scene: Scene, private val log: (String) -> Unit) 
         if (fired) pullAll()   // only when a collision script ran (it may have changed things)
     }
 
+    /** starts the script of one object (at the start of the game, or when a soldier made by cloneRig(..., true) appears) */
+    private fun startInstance(o: SceneObject, t: LuaTable): Inst? {
+        if (o.script.isBlank()) return null
+        try {
+            val g = newGlobals()
+            val sethook: LuaValue? = try { g.get("debug").get("sethook") } catch (e: Throwable) { null }
+            g.set("debug", LuaValue.NIL)
+            g.set("self", t)
+            g.set("input", input)
+            g.set("world", world)
+            g.set("camera", camera)
+            g.set("find", findFn)
+            g.set("net", netTable)
+            g.set("game", gameTable)
+            g.set("findAll", findAllFn)
+            g.set("spawn", spawnFn)
+            g.set("cloneRig", cloneRigFn)
+            g.set("attach", attachFn)
+            g.set("detach", detachFn)
+            g.set("descendants", descendantsFn)
+            g.set("groundHeight", groundFn)
+            g.set("waterHeight", waterFn)
+            g.set("destroy", destroyFn)
+            g.set("playSound", playSoundFn)
+            g.set("playMusic", playMusicFn)
+            g.set("stopMusic", stopMusicFn)
+            g.set("setMusicVolume", musicVolumeFn)
+            g.set("log", logFn)
+            g.set("print", logFn)
+            g.set("time", 0.0)
+            g.set("dt", 0.0)
+            val inst = Inst(o, g, sethook)
+            guard(inst)
+            g.load(o.script, o.name).call()
+            inst.onCollide = g.get("oncollide").let { if (it.isfunction()) it else null }
+            instByObj[o] = inst
+            instances.add(inst)
+            return inst
+        } catch (e: Throwable) {
+            log(o.name + ": " + e.message)
+            return null
+        }
+    }
+
     companion object {
         /**
          * The game rules written in the editor: an object named "Game Rules" whose script sets a table RULES = { ... }.
@@ -909,46 +970,7 @@ class ScriptEngine(private val scene: Scene, private val log: (String) -> Unit) 
         updateInput()
         pushWorld()
         for (t in tables.values) t.set("grounded", LuaValue.FALSE)
-        for ((o, t) in snapshot()) {
-            if (o.script.isBlank()) continue
-            try {
-                val g = newGlobals()
-                val sethook: LuaValue? = try { g.get("debug").get("sethook") } catch (e: Throwable) { null }
-                g.set("debug", LuaValue.NIL)
-                g.set("self", t)
-                g.set("input", input)
-                g.set("world", world)
-                g.set("camera", camera)
-                g.set("find", findFn)
-                g.set("net", netTable)
-                g.set("game", gameTable)
-                g.set("findAll", findAllFn)
-                g.set("spawn", spawnFn)
-                g.set("cloneRig", cloneRigFn)
-                g.set("attach", attachFn)
-                g.set("detach", detachFn)
-                g.set("descendants", descendantsFn)
-                g.set("groundHeight", groundFn)
-                g.set("waterHeight", waterFn)
-                g.set("destroy", destroyFn)
-                g.set("playSound", playSoundFn)
-                g.set("playMusic", playMusicFn)
-                g.set("stopMusic", stopMusicFn)
-                g.set("setMusicVolume", musicVolumeFn)
-                g.set("log", logFn)
-                g.set("print", logFn)
-                g.set("time", 0.0)
-                g.set("dt", 0.0)
-                val inst = Inst(o, g, sethook)
-                guard(inst)
-                g.load(o.script, o.name).call()
-                inst.onCollide = g.get("oncollide").let { if (it.isfunction()) it else null }
-                instByObj[o] = inst
-                instances.add(inst)
-            } catch (e: Throwable) {
-                log(o.name + ": " + e.message)
-            }
-        }
+        for ((o, t) in snapshot()) startInstance(o, t)
         for (inst in instances.toList()) callFn(inst, "start", null)
         pullAll()
         pullWorld()
