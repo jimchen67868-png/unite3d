@@ -96,7 +96,7 @@ object TerrainGen {
     /** Triangles in world scale (x, y, z, nx, ny, nz), relative to the terrain's position. Same size every time. */
     fun buildMesh(o: SceneObject): FloatArray {
         val hs = o.heights ?: FloatArray(V * V)
-        val out = FloatArray(N * N * 6 * 6)
+        val out = FloatArray(N * N * 6 * 6 + 4 * N * 6 * 6)      // the ground, and a wall along each of the four edges
         var p = 0
         val dx = o.sx / N
         val dz = o.sz / N
@@ -116,6 +116,28 @@ object TerrainGen {
                 put(i, j); put(i + 1, j); put(i + 1, j + 1)
                 put(i, j); put(i + 1, j + 1); put(i, j + 1)
             }
+        }
+        // a wall down from every edge of the ground: without it the edge of the land (above the water) is a gap you can look through
+        val bottom = -max(o.sy, 8f)
+        fun wall(i0: Int, j0: Int, i1: Int, j1: Int, nx: Float, nz: Float) {
+            val x0 = (i0.toFloat() / N - 0.5f) * o.sx
+            val z0 = (j0.toFloat() / N - 0.5f) * o.sz
+            val x1 = (i1.toFloat() / N - 0.5f) * o.sx
+            val z1 = (j1.toFloat() / N - 0.5f) * o.sz
+            val y0 = h(i0, j0) * o.sy
+            val y1 = h(i1, j1) * o.sy
+            fun v(x: Float, y: Float, z: Float) {
+                out[p++] = x; out[p++] = y; out[p++] = z
+                out[p++] = nx; out[p++] = 0f; out[p++] = nz
+            }
+            v(x0, y0, z0); v(x1, y1, z1); v(x1, bottom, z1)
+            v(x0, y0, z0); v(x1, bottom, z1); v(x0, bottom, z0)
+        }
+        for (k in 0 until N) {
+            wall(k, 0, k + 1, 0, 0f, -1f)
+            wall(k, N, k + 1, N, 0f, 1f)
+            wall(0, k, 0, k + 1, -1f, 0f)
+            wall(N, k, N, k + 1, 1f, 0f)
         }
         return out
     }
