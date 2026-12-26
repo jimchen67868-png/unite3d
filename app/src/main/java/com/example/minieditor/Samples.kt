@@ -8781,20 +8781,29 @@ function update(dt)
     local aL = (speed - lastSpeed) / math.max(dt, 0.001)
     lastSpeed = speed
     aLongS = aLongS + (aL - aLongS) * math.min(1, 5 * dt)
-    leanPitch = leanPitch + (math.max(-4, math.min(4, aLongS * 0.12)) - leanPitch) * math.min(1, 6 * dt)
-    local latTarget = math.max(-6, math.min(6, 0.4 * speed * math.rad(rate)))
-    leanRoll = leanRoll + (latTarget - leanRoll) * math.min(1, 6 * dt)
-    local tipRoll = slopeRoll * 0.9 + leanRoll
+    -- the body sits on springs: it dips when you brake, squats when you accelerate and leans into a corner, with a little overshoot, then settles
+    local aSigned = speed * math.rad(rate)      -- the sideways acceleration of the turn (m/s2), with the sign of the lean
+    local pitchTarget = math.max(-4, math.min(4, aLongS * 0.12))
+    leanVelP = (leanVelP or 0) + ((pitchTarget - leanPitch) * 70 - (leanVelP or 0) * 9) * dt
+    leanPitch = leanPitch + leanVelP * dt
+    local latTarget = math.max(-8, math.min(8, 0.7 * aSigned))
+    leanVelR = (leanVelR or 0) + ((latTarget - leanRoll) * 70 - (leanVelR or 0) * 9) * dt
+    leanRoll = leanRoll + leanVelR * dt
     rollDeg = math.max(-30, math.min(30, slopeRoll * 0.9)) + leanRoll
     self.rx = self.rx + leanPitch
-    if math.abs(tipRoll) > 38 and math.abs(speed) > 4 then
+    -- Rollover like a real car: it tips over when the sideways load is more than its width allows. The load in g is the slope across the car
+    -- plus the sideways acceleration of the turn (the tyres hold about 1.1 g, a car about 1.25 g wide). So a car does NOT roll on flat ground
+    -- just by steering hard (the tyres slide first, it understeers); it rolls on a steep slope across, or in a hard turn downhill, or when it
+    -- is hit (a crash at speed, a bad landing).
+    local tipLoad = math.tan(math.rad(slopeRoll)) + aSigned / 9.81
+    if math.abs(tipLoad) > 1.25 and math.abs(speed) > 4 then
       tipT = tipT + dt
       if tipT > 0.3 then
         flipMode = 1
         flipKind = "roll"
         flipT = 0
         flipFrom = rollDeg
-        if tipRoll > 0 then flipTo = 180 else flipTo = -180 end
+        if tipLoad > 0 then flipTo = 180 else flipTo = -180 end
         tipT = 0
         log("The car rolled over!")
       end
