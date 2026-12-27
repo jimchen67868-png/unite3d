@@ -457,6 +457,43 @@ function giveStartKit()
 end
 
 -- how often you may still come back after dying: the number of the game menu (read now, not at the start of the scripts) minus the times you came back
+-- the numbers on the screen, like PUBG: the life bar, the bag, who is left and your kills (the app draws them from game.hud)
+function publishHud()
+  if game == nil then return end
+  if cfgv("hud", true) == false then
+    game.hud = nil
+    return
+  end
+  local h = game.hud
+  if h == nil then
+    h = {}
+    game.hud = h
+  end
+  h.hp = self.hp
+  if self.dead then h.hp = 0 end
+  h.boost = boost or 0
+  h.kills = self.kills or 0
+  -- who is left: you, the soldiers that live (or will come back) and the other players
+  local n = 0
+  if not self.dead then n = 1 end
+  for k = 1, NBOTS do
+    local e = bots[k]
+    if e ~= nil and ((not e.dead and e.hp > 0) or (e.dead and (e.botLives or 0) > 0)) then n = n + 1 end
+  end
+  if mpOn then
+    for id, r in pairs(remotes) do
+      if r.alive then n = n + 1 end
+    end
+  end
+  h.remaining = n
+  -- the things in the bag: grenades, medkits, painkillers ... and the guns and the packs of bullets
+  local bagN = grenades + smokes + fires + flashes + medkits + painkillers + #slots
+  for key, v in pairs(ammoBag) do
+    if v > 0 then bagN = bagN + math.ceil(v / 30) end
+  end
+  h.bag = bagN
+end
+
 -- the numbers of the object "Game Rules" (game.cfg) are used when they are there
 function cfgv(name, default)
   local c = nil
@@ -6292,6 +6329,7 @@ function updateFx(dt)
 end
 
 function update(dt)
+  publishHud()
   if game ~= nil and (game.rev or 0) ~= (botRev or 0) then
     -- new soldiers dropped in (script random spawn in the object Game Rules): the list of all soldiers is the registry they sign in
     botRev = game.rev
@@ -10074,6 +10112,7 @@ RULES = {
   killGoal = 0,           -- the first to this many kills wins (0 = no goal)
 
   botHealth = 60,         -- health of a soldier
+  hud = true,             -- the life bar and the bag at the bottom, who is left and your kills at the top (false = hidden)
   botDamage = 0.45,       -- his bullets compared with yours (1 = as strong as yours)
   botBlast = 0.6,         -- his rockets and grenades against you (1 = full)
   botAccMin = 0.05,       -- the worst soldier hits this part of his shots (0.05 = 5 of 100)

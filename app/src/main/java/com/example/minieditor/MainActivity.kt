@@ -65,6 +65,8 @@ class MainActivity : Activity(), SensorEventListener {
     private var gameMode = false
     private lateinit var moreRows: LinearLayout
     private lateinit var crosshair: CrosshairView
+    private lateinit var hud: HudView
+    private var bottomBar: View? = null
     private var crossEnabled: Boolean? = null      // does this project have a "Crosshair" object? (looked up when the game starts)
     private lateinit var bagView: BagView
     private lateinit var settingsView: SettingsView
@@ -598,6 +600,7 @@ end
         topScroll.addView(topPanel)
         root.addView(topScroll, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
         root.addView(bottom, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+        bottomBar = bottom
         joystick = JoystickView(this).apply { visibility = View.GONE; onNote = { msg -> if (playing) appendLog(msg) } }
         root.addView(joystick, FrameLayout.LayoutParams(dp(150), dp(150), Gravity.TOP or Gravity.START))
         for (i in 0 until 6) {
@@ -607,6 +610,8 @@ end
         }
         crosshair = CrosshairView(this).apply { visibility = View.GONE }
         root.addView(crosshair, FrameLayout.LayoutParams(dp(70), dp(70), Gravity.CENTER))
+        hud = HudView(this).apply { visibility = View.GONE }
+        root.addView(hud, FrameLayout.LayoutParams(-1, -1))
         bagView = BagView(this) { k -> bagTap = k }.apply { visibility = View.GONE }
         root.addView(bagView, FrameLayout.LayoutParams(-1, -1))
         // the settings screen (the gear in the corner): sound, look sensitivity, graphics, button size / opacity and place
@@ -1089,6 +1094,14 @@ end
             if (crossEnabled == null) crossEnabled = scene.objects.any { it.name.equals("Crosshair", true) }
             val wantCross = crossEnabled == true && !scoped   // 1st and 3rd person (the scope has its own)
             if ((crosshair.visibility == View.VISIBLE) != wantCross) crosshair.visibility = if (wantCross) View.VISIBLE else View.GONE
+            // life bar, bag and the numbers (only when the scene's player script gives them)
+            val hudT = engine?.hud()
+            val wantHud = hudT != null && !scoped
+            if ((hud.visibility == View.VISIBLE) != wantHud) hud.visibility = if (wantHud) View.VISIBLE else View.GONE
+            if (wantHud && hudT != null) {
+                hud.bottomPad = bottomBar?.height ?: 0
+                hud.sync(hudT)
+            }
             val dt0 = if (lastFrame == 0L) 0.016f
             else ((frameTimeNanos - lastFrame) / 1_000_000_000f).coerceAtMost(0.1f)
             val dt = if (GameSettings.paused) 0f else dt0      // the game stands still while the settings screen is open

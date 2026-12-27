@@ -198,6 +198,11 @@ class ScriptEngine(private val scene: Scene, private val log: (String) -> Unit) 
     // ---- multiplayer on the same Wi-Fi: net.send(text), net.sendR(text) (must arrive), net.recv() = the messages "id|text" that came;
     // and the fields net.active, net.isHost, net.id, net.seed, net.players (see Lan.kt)
     private val netTable = LuaTable()
+    /** the numbers for the screen (life, boost, remaining, kills, bag): the player script puts them in game.hud; null when the scene has none */
+    fun hud(): LuaTable? {
+        val h = gameTable.get("hud")
+        return if (h.istable()) h.checktable() else null
+    }
     /** game.mode = the game mode chosen in the menu at the start (0 = BATTLE ROYALE, 1 = HUNT) */
     private val gameTable = LuaTable()
     private val netSendFn = object : VarArgFunction() {
