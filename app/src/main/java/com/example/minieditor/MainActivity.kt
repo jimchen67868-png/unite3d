@@ -610,7 +610,7 @@ end
         }
         crosshair = CrosshairView(this).apply { visibility = View.GONE }
         root.addView(crosshair, FrameLayout.LayoutParams(dp(70), dp(70), Gravity.CENTER))
-        hud = HudView(this).apply { visibility = View.GONE }
+        hud = HudView(this).apply { visibility = View.GONE; scene = this@MainActivity.scene }
         root.addView(hud, FrameLayout.LayoutParams(-1, -1))
         bagView = BagView(this) { k -> bagTap = k }.apply { visibility = View.GONE }
         root.addView(bagView, FrameLayout.LayoutParams(-1, -1))
