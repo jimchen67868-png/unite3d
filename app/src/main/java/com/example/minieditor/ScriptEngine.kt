@@ -203,6 +203,15 @@ class ScriptEngine(private val scene: Scene, private val log: (String) -> Unit) 
         val h = gameTable.get("hud")
         return if (h.istable()) h.checktable() else null
     }
+    // ads: a script writes game.showAd = "full" or "reward", and game.adButton = "text"; game.adReward is true after a reward ad
+    fun takeAd(): String? {
+        val v = gameTable.get("showAd")
+        if (v.isnil()) return null
+        gameTable.set("showAd", LuaValue.NIL)
+        return v.tojstring()
+    }
+    fun adReward() { gameTable.set("adReward", LuaValue.TRUE) }
+    fun adButton(): String? = gameTable.get("adButton").let { if (it.isnil()) null else it.tojstring() }
     /** game.mode = the game mode chosen in the menu at the start (0 = BATTLE ROYALE, 1 = HUNT) */
     private val gameTable = LuaTable()
     private val netSendFn = object : VarArgFunction() {

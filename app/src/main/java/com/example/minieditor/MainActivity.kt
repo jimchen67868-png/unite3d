@@ -897,6 +897,8 @@ end
         pm.menu.add(0, 22, 14, "Load sample game: Battle Royale MEGA map (1400 x 1400, roads, cars to drive)")
         pm.menu.add(0, 16, 15, "Build game APK (CircleCI)...")
         pm.menu.add(0, 17, 15, "Sounds and music...")
+        pm.menu.add(0, 23, 15, "Ads (AdMob)...")
+        pm.menu.add(0, 24, 15, "Add ad zone (house)")
         pm.menu.add(0, 18, 15, "Toolbar and panel size...")
         pm.menu.add(0, 7, 6, "Load sample game (Coin Rush)")
         pm.menu.add(0, 8, 7, "Editor lighting: " + (if (editor.renderer.editorBright) "Bright (tap for Scene)" else "Scene (tap for Bright)"))
@@ -925,6 +927,8 @@ end
                     22 -> loadBattleSample(4)
                     16 -> buildGameApk()
                     17 -> showSoundsDialog()
+                    23 -> showAdsDialog()
+                    24 -> addAdZone()
                     18 -> showLayoutDialog()
                     10 -> openSettings()
                 }
@@ -932,6 +936,137 @@ end
             true
         }
         pm.show()
+    }
+
+    /** The AdMob ids and the ad rules of the game: the script of an unseen object "Ads", so they travel inside the game zip. */
+    private fun showAdsDialog() {
+        val old = scene.objects.firstOrNull { it.name == "Ads" }
+        val prefs = getSharedPreferences("ads", MODE_PRIVATE)
+        val keys = listOf("app", "banner", "full", "reward")
+        val hints = listOf("App ID (with ~)", "Banner ID (with /)", "Full screen ad ID (with /)", "Reward ad ID (with /)")
+        val box = android.widget.LinearLayout(this)
+        box.orientation = android.widget.LinearLayout.VERTICAL
+        val fields = keys.mapIndexed { i, key ->
+            val e = android.widget.EditText(this)
+            e.hint = hints[i]
+            e.setSingleLine()
+            val inScene = old?.let { Regex("\\b" + key + "\\s*=\\s*\"([^\"]*)\"").find(it.script)?.groupValues?.get(1) }
+            e.setText(inScene ?: prefs.getString(key, ""))
+            box.addView(e)
+            e
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Ads (AdMob)")
+            .setMessage("Leave all empty for no ads. To change when ads show, edit the script of the object Ads.")
+            .setView(box)
+            .setPositiveButton("Save") { _, _ ->
+                val v = fields.map { it.text.toString().trim() }
+                val none = v.all { it.isEmpty() }
+                val appOk = v[0].matches(Regex("ca-app-pub-\\d{16}~\\d{10}"))
+                val unitsOk = v.drop(1).all { it.isEmpty() || it.matches(Regex("ca-app-pub-\\d{16}/\\d{10}")) }
+                if (!none && !(appOk && unitsOk)) {
+                    toast("Wrong ID. The app ID has ~ and the other IDs have /")
+                } else {
+                    val edit = prefs.edit()
+                    keys.forEachIndexed { i, k -> edit.putString(k, v[i]) }
+                    edit.apply()
+                    if (none) {
+                        scene.objects.removeAll { it.name == "Ads" }
+                        scene.selected = null
+                    } else {
+                        val block = "ADS = {\n" + keys.indices.joinToString("") { "  " + keys[it] + " = \"" + v[it] + "\",\n" } + "}\n"
+                        val o = old ?: scene.add(Shape.CUBE, null, "Ads").also { it.y = -4f; it.shadow = false; it.collider = 0; it.opacity = 0f }
+                        val rest = o.script.replace(Regex("ADS = \\{[^}]*\\}\n?"), "")
+                        o.script = block + (if (rest.contains("function update")) rest else AD_RULES)
+                    }
+                    editor.refresh()
+                    toast(if (none) "Ads removed" else "Ads saved")
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    /** A box: when the player walks into it, a full screen ad shows. Put it over a house. */
+    private fun addAdZone() {
+        val o = scene.add(Shape.CUBE, null, "Ad zone")
+        o.x = editor.renderer.target[0]; o.y = editor.renderer.target[1] + 1f; o.z = editor.renderer.target[2]
+        o.sx = 6f; o.sy = 4f; o.sz = 6f
+        o.shadow = false; o.collider = 0; o.opacity = 0.3f
+        o.script = AD_ZONE
+        scene.selected = o
+        editor.refresh()
+        toast("Ad zone added: move and size it over a house")
+    }
+
+    private val AD_RULES = """
+-- WHEN ADS SHOW (change this)
+-- game.showAd = "full"     shows a full screen ad
+-- game.showAd = "reward"   shows a reward ad
+-- game.adButton = "text"   shows a button that opens a reward ad (nil hides it)
+-- game.adReward is true after the player watched a reward ad
+local nextButton = 0
+
+function update(dt)
+  local p = find("Player")
+  if p == nil or game == nil then return end
+  if game.adReward then
+    game.adReward = false
+    p.hp = math.min(100, (p.hp or 100) + 50)
+    nextButton = time + 60
+    log("Reward: +50 HP")
+  end
+  if time >= nextButton and (p.hp or 100) < 100 and not p.dead then
+    game.adButton = "Watch ad: +50 HP"
+  else
+    game.adButton = nil
+  end
+end
+"""
+
+    private val AD_ZONE = """-- AD ZONE: walking into this box shows a full screen ad (at most every 120 seconds)
+local inside = false
+local nextAd = 0
+
+function start()
+  self.opacity = 0
+end
+
+function update(dt)
+  local p = find("Player")
+  if p == nil or game == nil then return end
+  local now = math.abs(p.x - self.x) < self.sx / 2 and math.abs(p.y - self.y) < self.sy / 2 and math.abs(p.z - self.z) < self.sz / 2
+  if now and not inside and time >= nextAd then
+    game.showAd = "full"
+    nextAd = time + 120
+  end
+  inside = now
+end
+"""
+
+    /** In the editor there are no real ads: a message shows instead, and a reward is given at once. */
+    private var adTestButton: android.widget.Button? = null
+
+    private fun testAd(kind: String) {
+        toast(if (kind == "reward") "Test: reward ad, reward given" else "Test: full screen ad here")
+        if (kind == "reward") engine?.adReward()
+    }
+
+    private fun testAds() {
+        engine?.takeAd()?.let { testAd(it) }
+        val label = engine?.adButton()
+        var b = adTestButton
+        if (b == null) {
+            if (label == null) return
+            b = android.widget.Button(this)
+            b.setOnClickListener { testAd("reward") }
+            val lp = FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL)
+            lp.topMargin = dp(60)
+            root.addView(b, lp)
+            adTestButton = b
+        }
+        b.text = label ?: ""
+        b.visibility = if (label == null) View.GONE else View.VISIBLE
     }
 
     private fun loadBattleSample(mode: Int) {
@@ -1102,6 +1237,7 @@ end
                 hud.bottomPad = bottomBar?.height ?: 0
                 hud.sync(hudT)
             }
+            testAds()
             val dt0 = if (lastFrame == 0L) 0.016f
             else ((frameTimeNanos - lastFrame) / 1_000_000_000f).coerceAtMost(0.1f)
             val dt = if (GameSettings.paused) 0f else dt0      // the game stands still while the settings screen is open
@@ -1359,6 +1495,7 @@ end
         camTargetName = "Player"
         Choreographer.getInstance().removeFrameCallback(frameCb)
         engine = null
+        adTestButton?.visibility = View.GONE
         audio?.release()
         audio = null
         for (o in scene.objects) { o.swing = 0f; o.hud = false }
