@@ -21,10 +21,11 @@ class HudView(ctx: Context) : View(ctx) {
     var remaining = 0
     var kills = 0
     var bag = 0
-    /** the weapon in your hands: its name, the bullets in the magazine and the bullets in the bag (gun is empty when you have nothing in your hands) */
-    var gun = ""
-    var mag = 0
-    var reserve = 0
+    /** helmet and vest: level (0 = none) and what is left of it, 0 to 100 */
+    var helmet = 0
+    var helmetDur = 0
+    var vest = 0
+    var vestDur = 0
     /** pixels at the bottom that something else covers (the bar of the editor) */
     var bottomPad = 0
 
@@ -46,11 +47,12 @@ class HudView(ctx: Context) : View(ctx) {
         val nr = t.get("remaining").optint(0)
         val nk = t.get("kills").optint(0)
         val ng = t.get("bag").optint(0)
-        val ngun = t.get("gun").optjstring("")
-        val nmag = t.get("mag").optint(0)
-        val nres = t.get("reserve").optint(0)
-        if (ngun != gun || nmag != mag || nres != reserve) {
-            gun = ngun; mag = nmag; reserve = nres
+        val nhl = t.get("helmet").optint(0)
+        val nhd = t.get("helmetDur").optint(0)
+        val nvl = t.get("vest").optint(0)
+        val nvd = t.get("vestDur").optint(0)
+        if (nhl != helmet || nhd != helmetDur || nvl != vest || nvd != vestDur) {
+            helmet = nhl; helmetDur = nhd; vest = nvl; vestDur = nvd
             postInvalidateOnAnimation()
         }
         if (nhp != hp || nb != boost || nr != remaining || nk != kills || ng != bag) {
@@ -120,29 +122,17 @@ class HudView(ctx: Context) : View(ctx) {
         c.drawLine(px - 6f * u, py, px + 6f * u, py, line)
         c.drawLine(px, py - 6f * u, px, py + 6f * u, line)
 
-        // the weapon and its bullets, above the bar: "M416" and "30 | 90"
-        if (gun.isNotEmpty()) {
-            text.textAlign = Paint.Align.CENTER
-            text.setShadowLayer(3f * u, 0f, 0f, 0xFF000000.toInt())
-            text.textSize = 14f * u
-            text.color = 0xFFDDDDDD.toInt()
-            c.drawText(gun, left + barW / 2f, top - 36f * u, text)
-            text.textSize = 24f * u
-            text.color = if (mag <= 0) 0xFFFF5A4D.toInt() else 0xFFFFFFFF.toInt()
-            val mt = mag.toString()
-            val rt = " | " + reserve
-            val mw = text.measureText(mt)
-            text.textSize = 16f * u
-            val rw = text.measureText(rt)
-            val x0 = left + barW / 2f - (mw + rw) / 2f
-            text.textAlign = Paint.Align.LEFT
-            text.textSize = 24f * u
-            c.drawText(mt, x0, top - 10f * u, text)
-            text.textSize = 16f * u
-            text.color = 0xFFBBBBBB.toInt()
-            c.drawText(rt, x0 + mw, top - 10f * u, text)
-            text.clearShadowLayer()
-        }
+        // the life as a number at the right end of the bar
+        text.textAlign = Paint.Align.LEFT
+        text.textSize = 15f * u
+        text.color = 0xFFFFFFFF.toInt()
+        text.setShadowLayer(3f * u, 0f, 0f, 0xFF000000.toInt())
+        c.drawText(hp.toInt().coerceAtLeast(0).toString(), left + barW + 10f * u, bottom, text)
+        text.clearShadowLayer()
+
+        // helmet and vest, left of the bag
+        drawArmor(c, left - 184f * u, py - 24f * u, u, true, helmet, helmetDur)
+        drawArmor(c, left - 132f * u, py - 24f * u, u, false, vest, vestDur)
 
         // the bag (a small backpack) with the number of things in it
         val bx = left - 78f * u
@@ -168,5 +158,45 @@ class HudView(ctx: Context) : View(ctx) {
         text.setShadowLayer(3f * u, 0f, 0f, 0xFF000000.toInt())
         c.drawText(bag.toString(), bx + 36f * u, by + 29f * u, text)
         text.clearShadowLayer()
+    }
+
+    /** One armor box: the picture, its level, and a bar with what is left of it. Grey when you have none. */
+    private fun drawArmor(c: Canvas, x: Float, y: Float, u: Float, isHelmet: Boolean, lvl: Int, dur: Int) {
+        fill.color = 0x99000000.toInt()
+        rect.set(x, y, x + 46f * u, y + 48f * u)
+        c.drawRoundRect(rect, 6f * u, 6f * u, fill)
+        fill.color = if (lvl > 0) 0xFFFFFFFF.toInt() else 0x55FFFFFF
+        path.reset()
+        if (isHelmet) {
+            rect.set(x + 9f * u, y + 7f * u, x + 37f * u, y + 37f * u)
+            path.arcTo(rect, 180f, 180f)
+            path.lineTo(x + 37f * u, y + 31f * u)
+            path.lineTo(x + 27f * u, y + 31f * u)
+            path.lineTo(x + 24f * u, y + 23f * u)
+            path.lineTo(x + 9f * u, y + 23f * u)
+        } else {
+            path.moveTo(x + 13f * u, y + 6f * u)
+            path.lineTo(x + 19f * u, y + 6f * u)
+            path.quadTo(x + 23f * u, y + 15f * u, x + 27f * u, y + 6f * u)
+            path.lineTo(x + 33f * u, y + 6f * u)
+            path.lineTo(x + 33f * u, y + 14f * u)
+            path.lineTo(x + 38f * u, y + 18f * u)
+            path.lineTo(x + 35f * u, y + 36f * u)
+            path.lineTo(x + 11f * u, y + 36f * u)
+            path.lineTo(x + 8f * u, y + 18f * u)
+            path.lineTo(x + 13f * u, y + 14f * u)
+        }
+        path.close()
+        c.drawPath(path, fill)
+        if (lvl <= 0) return
+        text.textAlign = Paint.Align.RIGHT
+        text.textSize = 14f * u
+        text.color = 0xFFFFD54F.toInt()
+        text.setShadowLayer(3f * u, 0f, 0f, 0xFF000000.toInt())
+        c.drawText(lvl.toString(), x + 43f * u, y + 37f * u, text)
+        text.clearShadowLayer()
+        fill.color = if (dur > 30) 0xFFFFFFFF.toInt() else 0xFFFF3B30.toInt()
+        rect.set(x + 5f * u, y + 41f * u, x + 5f * u + 36f * u * (dur.coerceIn(0, 100) / 100f), y + 45f * u)
+        c.drawRect(rect, fill)
     }
 }
