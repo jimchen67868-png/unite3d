@@ -8721,12 +8721,12 @@ function update(dt)
       if pl ~= nil and pl.car == self.name and math.abs(speed) > 14 then pl.hp = pl.hp - (math.abs(speed) - 14) * 1.5 end
     end
     -- a very hard crash can roll the car over (a wall, a rock, a tree at high speed)
-    if math.abs(speed) > 21 and flipMode == 0 and not airborne and math.random() < 0.5 then
+    if math.abs(speed) > 26 and flipMode == 0 and not airborne and math.random() < 0.25 then
       flipMode = 1
       flipKind = "roll"
       flipT = 0
       flipFrom = rollDeg
-      if math.random() < 0.5 then flipTo = 180 else flipTo = -180 end
+      if math.random() < 0.5 then flipTo = 90 else flipTo = -90 end      -- onto its side
       log("The car rolled over!")
     end
     speed = -speed * 0.25
@@ -8791,7 +8791,7 @@ function update(dt)
         airborne = false
         vyGround = 0
         vyAir = 0
-        if airRx - slope < -38 and hitV > 6 then
+        if airRx - slope < -48 and hitV > 9 then
           -- it comes down too steeply on its nose: it flips over and cannot be driven any more
           flipMode = 1
           flipKind = "pitch"
@@ -8844,14 +8844,17 @@ function update(dt)
     -- just by steering hard (the tyres slide first, it understeers); it rolls on a steep slope across, or in a hard turn downhill, or when it
     -- is hit (a crash at speed, a bad landing).
     local tipLoad = math.tan(math.rad(slopeRoll)) + aSigned / 9.81
-    if math.abs(tipLoad) > 1.25 and math.abs(speed) > 4 then
+    if math.abs(tipLoad) > 1.6 and math.abs(speed) > 9 then
       tipT = tipT + dt
-      if tipT > 0.3 then
+      if tipT > 0.6 then
         flipMode = 1
         flipKind = "roll"
         flipT = 0
         flipFrom = rollDeg
-        if tipLoad > 0 then flipTo = 180 else flipTo = -180 end
+        -- it lands on its side; very fast, it goes on onto its roof
+        local deg = 90
+        if math.abs(speed) > 24 then deg = 180 end
+        if tipLoad > 0 then flipTo = deg else flipTo = -deg end
         tipT = 0
         log("The car rolled over!")
       end
