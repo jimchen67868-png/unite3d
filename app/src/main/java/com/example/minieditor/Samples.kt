@@ -473,7 +473,6 @@ function publishHud()
   if self.dead then h.hp = 0 end
   h.boost = boost or 0
   h.kills = self.kills or 0
-  h.yaw = input.yaw or 0
   -- the weapon in your hands and its bullets
   if unarmed or W == nil then
     h.gun = "FIST"
@@ -484,29 +483,6 @@ function publishHud()
     h.mag = mag or 0
     h.reserve = reserve or 0
   end
-  h.compass = cfgv("compass", false)
-  -- the mini map: where you are, the blue zone now and the next safe zone, your friends
-  h.minimap = cfgv("minimap", false)
-  h.px = self.x
-  h.pz = self.z
-  if zone ~= nil and zone.radius ~= nil then
-    h.zx = zone.x
-    h.zz = zone.z
-    h.zr = zone.radius
-    h.nx = zone.nextX or zone.x
-    h.nz = zone.nextZ or zone.z
-    h.nr = zone.nextR or zone.radius
-  else
-    h.zr = 0
-    h.nr = 0
-  end
-  local mates = ""
-  if mpOn and teamMode() then
-    for id, r in pairs(remotes) do
-      if r.alive and teamOfId(id) == myTeam() then mates = mates .. string.format("%.1f,%.1f;", r.x, r.z) end
-    end
-  end
-  h.mates = mates
   -- who is left: you, the soldiers that live (or will come back) and the other players
   local n = 0
   if not self.dead then n = 1 end
@@ -10147,8 +10123,6 @@ RULES = {
 
   botHealth = 60,         -- health of a soldier
   hud = true,             -- the life bar and the bag at the bottom, who is left and your kills at the top (false = hidden)
-  compass = false,        -- the strip with N, E, S, W and the degrees at the top (true = shown)
-  minimap = false,        -- the small map of the island in the top right corner (true = shown)
   botDamage = 0.45,       -- his bullets compared with yours (1 = as strong as yours)
   botBlast = 0.6,         -- his rockets and grenades against you (1 = full)
   botAccMin = 0.05,       -- the worst soldier hits this part of his shots (0.05 = 5 of 100)
