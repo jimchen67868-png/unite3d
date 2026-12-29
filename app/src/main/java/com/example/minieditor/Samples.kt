@@ -11422,6 +11422,20 @@ end
         land.hVersion++
         val sea = scene.addWater()
         sea.sx = map * 1.3f; sea.sz = map * 1.3f; sea.y = relief * (if (huge) 0.34f else 0.3f); sea.sy = if (huge) 0.35f else 0.2f
+        // beach: near the four edges the land slopes down to just above the sea, so there is no tall wall at the water
+        val hs = land.heights!!
+        val n = TerrainGen.N
+        val shore = (sea.y + 0.4f) / relief
+        val beach = 14    // cells from the edge
+        for (j in 0..n) for (i in 0..n) {
+            val d = minOf(i, j, minOf(n - i, n - j))
+            val k = j * (n + 1) + i
+            if (d < beach && hs[k] > shore) {
+                val t = d / beach.toFloat()
+                hs[k] = shore + (hs[k] - shore) * t * t * (3f - 2f * t)
+            }
+        }
+        land.hVersion++
         val seaY = sea.y
         val grass = scene.addGrass()
         grass.x = 0f; grass.z = 0f; grass.y = 0f; grass.sx = if (giant) 180f else if (huge) 140f else if (large) 100f else 50f; grass.sz = if (giant) 180f else if (huge) 140f else if (large) 100f else 50f; grass.rx = 0.6f
