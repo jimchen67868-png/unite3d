@@ -899,6 +899,7 @@ end
         pm.menu.add(0, 17, 15, "Sounds and music...")
         pm.menu.add(0, 23, 15, "Ads (AdMob)...")
         pm.menu.add(0, 24, 15, "Add ad zone (house)")
+        pm.menu.add(0, 25, 14, "Load sample game: Battle Royale with ads (test ads)")
         pm.menu.add(0, 18, 15, "Toolbar and panel size...")
         pm.menu.add(0, 7, 6, "Load sample game (Coin Rush)")
         pm.menu.add(0, 8, 7, "Editor lighting: " + (if (editor.renderer.editorBright) "Bright (tap for Scene)" else "Scene (tap for Bright)"))
@@ -929,6 +930,7 @@ end
                     17 -> showSoundsDialog()
                     23 -> showAdsDialog()
                     24 -> addAdZone()
+                    25 -> loadBattleSample(0, true)
                     18 -> showLayoutDialog()
                     10 -> openSettings()
                 }
@@ -998,6 +1000,47 @@ end
         editor.refresh()
         toast("Ad zone added: move and size it over a house")
     }
+
+    /** The object "Ads" of the sample: Google's test ids, a reward button, and a full screen ad when you go into a house. */
+    private fun addSampleAds() {
+        val o = scene.add(Shape.CUBE, null, "Ads")
+        o.y = -4f; o.shadow = false; o.collider = 0; o.opacity = 0f
+        val t = "ca-app-pub-3940256099942544"
+        o.script = "ADS = {\n  app = \"$t~3347511713\",\n  banner = \"$t/6300978111\",\n  full = \"$t/1033173712\",\n  reward = \"$t/5224354917\",\n}\n" +
+            AD_RULES.replace("function update(dt)", HOUSE_CHECK + "\nfunction update(dt)\n  checkHouses()")
+    }
+
+    /** The houses of the small map are 14 x 11, behind their front door ("Door 1", "Door 2" ...). */
+    private val HOUSE_CHECK = """
+-- a full screen ad when you go into a house (at most every 120 seconds)
+local doors = nil
+local wasInside = false
+local nextFull = 0
+
+function checkHouses()
+  local p = find("Player")
+  if p == nil or game == nil then return end
+  if doors == nil then
+    doors = {}
+    local i = 1
+    local d = find("Door " .. i)
+    while d ~= nil do
+      doors[i] = { x = d.x, y = d.y, z = d.z }
+      i = i + 1
+      d = find("Door " .. i)
+    end
+  end
+  local inside = false
+  for _, d in ipairs(doors) do
+    if math.abs(p.x - d.x) < 6.5 and p.z < d.z - 1 and p.z > d.z - 10.5 and math.abs(p.y - d.y) < 3 then inside = true end
+  end
+  if inside and not wasInside and time >= nextFull then
+    game.showAd = "full"
+    nextFull = time + 120
+  end
+  wasInside = inside
+end
+"""
 
     private val AD_RULES = """
 -- WHEN ADS SHOW (change this)
@@ -1069,11 +1112,12 @@ end
         b.visibility = if (label == null) View.GONE else View.VISIBLE
     }
 
-    private fun loadBattleSample(mode: Int) {
+    private fun loadBattleSample(mode: Int, withAds: Boolean = false) {
         val large = mode >= 1
         val normal = if (mode == 4) 16 else if (mode >= 2) 15 else if (mode == 1) 14 else 8      // the usual number of soldiers of this map
         val go = { soldiers: Int ->
             Samples.battleRoyale(scene, mode, wheelModel(), soldiers)
+            if (withAds) addSampleAds()
             SoundGen.install(soundsDir())
             val pl = scene.objects.firstOrNull { it.name == "Player" }
             editor.renderer.dist = 7f
