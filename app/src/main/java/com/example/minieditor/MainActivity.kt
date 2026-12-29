@@ -601,24 +601,6 @@ end
         root.addView(topScroll, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
         root.addView(bottom, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
         bottomBar = bottom
-        // a small button at the right edge: shows or hides the top toolbar (remembered)
-        val barPrefs = getSharedPreferences("toolbar", MODE_PRIVATE)
-        val barButton = android.widget.TextView(this)
-        barButton.setTextColor(0xFFFFFFFF.toInt())
-        barButton.setBackgroundColor(0x99000000.toInt())
-        barButton.textSize = 12f
-        barButton.setPadding(dp(8), dp(10), dp(8), dp(10))
-        fun showBar(shown: Boolean) {
-            topScroll.visibility = if (shown) View.VISIBLE else View.GONE
-            barButton.text = if (shown) "Hide bar" else "Show bar"
-        }
-        showBar(barPrefs.getBoolean("shown", true))
-        barButton.setOnClickListener {
-            val shown = topScroll.visibility != View.VISIBLE
-            showBar(shown)
-            barPrefs.edit().putBoolean("shown", shown).apply()
-        }
-        root.addView(barButton, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER_VERTICAL or Gravity.END))
         joystick = JoystickView(this).apply { visibility = View.GONE; onNote = { msg -> if (playing) appendLog(msg) } }
         root.addView(joystick, FrameLayout.LayoutParams(dp(150), dp(150), Gravity.TOP or Gravity.START))
         for (i in 0 until 6) {
