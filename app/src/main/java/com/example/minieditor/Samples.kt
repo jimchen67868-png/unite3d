@@ -201,7 +201,7 @@ WEAPONS.s686.ads = { 42 }
 aimLevel = 0
 AMMONAMES = { r556 = "5.56", r9 = "9mm", g12 = "12 gauge", r762 = "7.62", rkt = "rocket" }
 AMMOCAP = { r556 = 240, r9 = 150, g12 = 40, r762 = 40, rkt = 12 }
-MAXWEAPONS = 3
+MAXWEAPONS = 2
 MAXGREN = 5
 MAXMED = 4
 MAXPAIN = 4
@@ -273,7 +273,7 @@ function start()
   rippleT = 0
   strokeT = 0
   -- the bag: weapons (max 3), ammo of four kinds, grenades and medkits
-  slots = { "rifle", "rocket", "pistol" }      -- you start with a rifle, a rocket launcher and a pistol
+  slots = { "rifle", "rocket" }      -- you start with a rifle, a rocket launcher and a pistol
   cur = 1
   W = WEAPONS[slots[cur]]
   mags = { rifle = 30, rocket = WEAPONS.rocket.mag, pistol = 12 }
@@ -415,7 +415,7 @@ end
 
 -- what you carry when a game starts (and when you come back after dying)
 function giveStartKit()
-  slots = { "rifle", "rocket", "pistol" }
+  slots = { "rifle", "rocket" }
   cur = 1
   W = WEAPONS[slots[cur]]
   mags = { rifle = 30, rocket = WEAPONS.rocket.mag, pistol = 12 }
@@ -499,6 +499,7 @@ function publishHud()
       text = WEAPONS[k].name .. "  " .. math.floor(m) .. "/" .. math.floor(ammoBag[WEAPONS[k].ammo] or 0)
     end
     h["slot" .. i] = text
+    h["gun" .. i] = k or ""
   end
   h.cur = cur
   if unarmed then h.cur = 0 end
@@ -3263,10 +3264,14 @@ function handleItems(dt)
   end
   -- the weapon slots 1, 2, 3: tap a number to take that weapon out
   for i = 1, 3 do
-    if input.buttonsPressed[tostring(i)] then
+    if input.buttonsPressed[tostring(i)] or input.buttonsPressed["Gun" .. i] then
       if slots[i] == nil then
         log("Weapon slot " .. i .. " is empty")
-      elseif i ~= cur or swapPhase ~= 0 then
+      elseif unarmed then
+        if swapPhase == 0 then equipFromFists(i) end
+      elseif i == cur and swapPhase == 0 then
+        holsterGuns()      -- tap the gun you hold again: no gun is chosen, so you use your fists
+      else
         startSwap(i)
       end
     end
@@ -12963,10 +12968,8 @@ end
         scene.addButton()?.let { it.name = "Heal"; it.x = 31f; it.y = 91f; it.sx = 0.7f }
         scene.addButton()?.let { it.name = "Bag"; it.x = 7f; it.y = 88f; it.sx = 0.8f }
         scene.addButton()?.let { it.name = "Run"; it.x = 18f; it.y = 34f; it.sx = 0.9f }
-        scene.addButton()?.let { it.name = "1"; it.x = 46f; it.y = 85f; it.sx = 0.7f }
-        scene.addButton()?.let { it.name = "2"; it.x = 54f; it.y = 85f; it.sx = 0.7f }
-        scene.addButton()?.let { it.name = "3"; it.x = 38f; it.y = 85f; it.sx = 0.7f }
-        scene.addButton()?.let { it.name = "Fist"; it.x = 62f; it.y = 85f; it.sx = 0.7f }
+        scene.addButton()?.let { it.name = "Gun1"; it.x = 46f; it.y = 86f; it.sx = 0.7f }
+        scene.addButton()?.let { it.name = "Gun2"; it.x = 54f; it.y = 86f; it.sx = 0.7f }
         scene.addButton()?.let { it.name = "Crouch"; it.x = 85f; it.y = 89f; it.sx = 0.8f }
         scene.addButton()?.let { it.name = "Prone"; it.x = 93f; it.y = 89f; it.sx = 0.8f }
         Rig.apply(scene)
