@@ -64,7 +64,7 @@ class BagView(ctx: Context, private val onTap: (String) -> Unit) : View(ctx) {
     private fun measure() {
         val w = width.toFloat()
         val h = height.toFloat()
-        val pw = if (isCrate()) 150f else 260f
+        val pw = if (isCrate()) crateW() else 260f
         val ph = if (isCrate()) 168f else 150f
         scale = minOf(w * 0.94f / pw, h * 0.9f / ph)
         ox = if (isCrate()) (w - pw * scale) / 2f else w - pw * scale - w * 0.02f
@@ -98,6 +98,7 @@ class BagView(ctx: Context, private val onTap: (String) -> Unit) : View(ctx) {
     private fun hitKey(x: Float, y: Float): String? {
         if (closeR.contains(x, y)) return "close"
         if (isCrate()) {
+            if (colsR.contains(x, y)) return "cols"
             val items = rows.filter { it[0] == "I" }
             for ((i, r) in items.withIndex()) if (crateR(i).contains(x, y)) return "k" + r.getOrElse(1) { "" }
             return null
@@ -126,23 +127,32 @@ class BagView(ctx: Context, private val onTap: (String) -> Unit) : View(ctx) {
 
     private fun num(s: List<String>, i: Int): Int = s.getOrNull(i)?.toIntOrNull() ?: 0
 
+    /** The loot window has 2 or 3 columns; the button beside the X switches. */
+    private var cols = 2
+    private val colsR = RectF()
+    private fun crateW() = 8f + cols * 71f
+
     private fun isCrate() = rows.firstOrNull()?.get(0) == "K"
-    private fun crateR(i: Int): RectF { val x = 5f + (i % 2) * 71f; val y = 19f + (i / 2) * 20f; return RectF(x, y, x + 69f, y + 18.5f) }
+    private fun crateR(i: Int): RectF { val x = 5f + (i % cols) * 71f; val y = 19f + (i / cols) * 20f; return RectF(x, y, x + 69f, y + 18.5f) }
 
     /** The crate window: two columns, tap an item to take it. */
     private fun drawCrate(c: Canvas) {
         val items = rows.filter { it[0] == "I" }
-        rect.set(0f, 0f, 150f, 22f + ((items.size + 1) / 2) * 20f)
+        rect.set(0f, 0f, crateW(), 22f + ((items.size + cols - 1) / cols) * 20f)
         box(c, rect, 0xCC15181C.toInt(), 0xFF3A424C.toInt(), 0.6f)
-        text(c, rows[0].getOrElse(1) { "" } + "'s Crate", 6f, 12f, 6f, 0xFFFFFFFF.toInt())
-        closeR.set(136f, 3f, 147f, 14f)
+        val title = rows[0].getOrElse(1) { "" }
+        text(c, if (title.startsWith("*")) title.drop(1) else "$title's Crate", 6f, 12f, 6f, 0xFFFFFFFF.toInt())
+        closeR.set(crateW() - 14f, 3f, crateW() - 3f, 14f)
         box(c, closeR, 0xFF2A323B.toInt(), 0xFF566270.toInt(), 0.5f)
         text(c, "X", (closeR.left + closeR.right) / 2f, closeR.bottom - 3f, 6f, 0xFFFFFFFF.toInt(), Paint.Align.CENTER)
+        colsR.set(crateW() - 52f, 3f, crateW() - 17f, 14f)
+        box(c, colsR, 0xFF2A323B.toInt(), 0xFF566270.toInt(), 0.5f)
+        text(c, "${5 - cols}-Column", colsR.centerX(), colsR.bottom - 3f, 5f, 0xFFFFFFFF.toInt(), Paint.Align.CENTER)
         for ((i, r) in items.withIndex()) {
             val b = crateR(i)
             val key = r.getOrElse(1) { "" }
-            val yellow = key.startsWith("a") && key != "att" || key == "gren" || key == "flash"
-            box(c, b, if (yellow) 0xFFF2B722.toInt() else 0xFFD6D9DC.toInt(), 0, 0f)
+            val yellow = r.getOrElse(4) { "1" } == "1"      // yellow: room for it, grey: full
+            box(c, b, if (yellow) 0xFFF2B722.toInt() else 0xFF8D9298.toInt(), 0, 0f)
             text(c, r.getOrElse(2) { "" }, b.left + 4f, b.top + 7.5f, 5f, 0xFF111111.toInt())
             text(c, r.getOrElse(3) { "" }, b.right - 3f, b.bottom - 3f, 5.5f, 0xFF111111.toInt(), Paint.Align.RIGHT)
         }
@@ -279,7 +289,7 @@ class BagView(ctx: Context, private val onTap: (String) -> Unit) : View(ctx) {
         val ly = (e.y - oy) / scale
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                if (lx < 0f || ly < 0f || lx > (if (isCrate()) 150f else 260f) || ly > (if (isCrate()) 168f else 150f)) return false   // outside the panel: the game gets the touch
+                if (lx < 0f || ly < 0f || lx > (if (isCrate()) crateW() else 260f) || ly > (if (isCrate()) 168f else 150f)) return false   // outside the panel: the game gets the touch
                 downKey = hitKey(lx, ly)
                 downX = lx
                 downY = ly
@@ -304,7 +314,9 @@ class BagView(ctx: Context, private val onTap: (String) -> Unit) : View(ctx) {
                 if (h != null && dragging) {
                     dragResult(h, lx, ly)?.let { onTap(it) }
                     invalidate()
-                } else if (d != null && d == hitKey(lx, ly)) onTap(d)
+                } else if (d != null && d == hitKey(lx, ly)) {
+                    if (d == "cols") { cols = 5 - cols; invalidate() } else onTap(d)
+                }
                 dragging = false
                 return true
             }

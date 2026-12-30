@@ -820,13 +820,14 @@ function addWeapon(key, magOverride)
     -- the bag is full: the weapon in your hands is swapped for the new one
     local old = slots[cur]
     clearAtt(old)
-    ammoBag[WEAPONS[old].ammo] = math.min(AMMOCAP[WEAPONS[old].ammo], (ammoBag[WEAPONS[old].ammo] or 0) + (mags[old] or 0))
+    spawnDrop(old, mags[old] or 0)          -- the old gun falls on the ground with its bullets
+    drops[#drops].armed = true              -- so the loot window offers it at once
     mags[old] = nil
     slots[cur] = key
     mags[key] = magOverride or w.mag
     syncAmmo()
     applyGunLook()
-    log("Swapped the " .. WEAPONS[old].name .. " for the " .. w.name)
+    log("Dropped the " .. WEAPONS[old].name .. ", took the " .. w.name)
   end
   if magOverride == nil then addAmmo(w.ammo, w.mag) end
   tryStash(false)
@@ -1299,6 +1300,7 @@ end
 
 -- dropped weapons turn slowly on the ground; walk away from one and back to take it again
 function updateDrops(dt)
+  nearDrops = {}
   for i = #drops, 1, -1 do
     local d = drops[i]
     d.t = d.t + dt
@@ -1309,11 +1311,7 @@ function updateDrops(dt)
     if not d.armed then
       if dd > 6.5 then d.armed = true end
     elseif dd < 2.25 and self.car == nil and not self.dead then
-      if pickDrop(d) then
-        if mpOn and d.uid ~= nil then net.sendR("J," .. d.uid) end
-        destroy(d.o)
-        table.remove(drops, i)
-      end
+      nearDrops[#nearDrops + 1] = d      -- shown in the loot window, you tap to take it
     end
   end
 end
@@ -3147,27 +3145,110 @@ end
 -- ===== the crate window, like PUBG: stand near a crate and tap what you want =====
 crateShown = false
 crateClosed = nil
+curBox = nil
+nearDrops = {}
+groundBox = { name = "ground" }
+
+function dropLabel(d)
+  if d.kind == "weapon" and WEAPONS[d.key] ~= nil then return WEAPONS[d.key].name end
+  if d.kind == "ammo" then return AMMONAMES[d.key] or "Ammo" end
+  if d.kind == "armor" then return tostring(d.key) .. "  lv " .. tostring(d.amt) end
+  if d.kind == "att" then return ATTSHORT[tonumber(d.key) or 0] or "Attachment" end
+  local names = { med = "Medkit", gren = "Frag Grenade", pain = "Painkiller", flash = "Flash Grenade" }
+  return names[d.kind] or d.kind
+end
+
+function takeDrop(uid)
+  for i = #drops, 1, -1 do
+    local d = drops[i]
+    if tostring(d.uid) == uid and pickDrop(d) then
+      if mpOn and d.uid ~= nil then net.sendR("J," .. d.uid) end
+      destroy(d.o)
+      for k = #drops, 1, -1 do
+        if drops[k] == d then table.remove(drops, k) end      -- a dropped gun may have moved the list
+      end
+      for k = #nearDrops, 1, -1 do
+        if nearDrops[k] == d then table.remove(nearDrops, k) end
+      end
+      return
+    end
+  end
+end
+
 LOOTNAMES = { { "a556", "5.56mm", "R556" }, { "a9", "9mm", "R9" }, { "g12", "12 Gauge", "G12" }, { "a762", "7.62mm", "R762" },
   { "aRkt", "Rocket", "Rkt" }, { "gren", "Frag Grenade", "Gren" }, { "med", "Medkit", "Med" }, { "pain", "Painkiller", "Pain" },
   { "flash", "Flash Grenade", "Flash" } }
 LOOTGEAR = { { "att", "Attachment", "Att" }, { "helmet", "Helmet", "Helmet" }, { "vest", "Vest", "Vest" }, { "boots", "Boots", "Boots" } }
 
+-- room for it? (kind as on the ground: weapon, ammo, gren, med, pain, flash, helmet, vest, boots, att)
+function hasRoom(kind, key, lvl)
+  if kind == "weapon" then
+    for i = 1, #slots do
+      if slots[i] == key then return true end
+    end
+    return #slots < MAXWEAPONS
+  end
+  if kind == "ammo" then return (ammoBag[key] or 0) < AMMOCAP[key] end
+  if kind == "gren" then return grenades < MAXGREN end
+  if kind == "flash" then return flashes < MAXGREN end
+  if kind == "med" then return medkits < MAXMED end
+  if kind == "pain" then return painkillers < MAXPAIN end
+  if kind == "helmet" or kind == "vest" or kind == "boots" then
+    local a = arm[kind]
+    return lvl > a.lvl or (lvl == a.lvl and ARMORDEF[kind] ~= nil and a.dur < ARMORDEF[kind].dur[lvl])
+  end
+  return true
+end
+
+-- the same question for a thing in a crate (a556, a9, ... are ammo)
+function crateRoom(box, key)
+  local ammo = { a556 = "r556", a9 = "r9", g12 = "g12", a762 = "r762", aRkt = "rkt" }
+  if key == "weapon" then return hasRoom("weapon", box.weapon) end
+  if ammo[key] ~= nil then return hasRoom("ammo", ammo[key]) end
+  return hasRoom(key, nil, box[key] or 0)
+end
+
+function yn(v)
+  if v then return "1" end
+  return "0"
+end
+
 function crateLines(box)
   local t = { "K|" .. tostring(box.name or "Enemy") }
+  if box == groundBox then t[1] = "K|*On the ground" end
   if box.weapon ~= nil then
     local w = WEAPONS[box.weapon]
-    t[#t + 1] = "I|weapon|" .. tostring(w ~= nil and w.name or box.weapon) .. "|1"
+    t[#t + 1] = "I|weapon|" .. tostring(w ~= nil and w.name or box.weapon) .. "|1|" .. yn(crateRoom(box, "weapon"))
   end
   for _, d in ipairs(LOOTNAMES) do
-    if (box[d[1]] or 0) > 0 then t[#t + 1] = "I|" .. d[1] .. "|" .. d[2] .. "|" .. box[d[1]] end
+    if (box[d[1]] or 0) > 0 then t[#t + 1] = "I|" .. d[1] .. "|" .. d[2] .. "|" .. box[d[1]] .. "|" .. yn(crateRoom(box, d[1])) end
   end
   for _, d in ipairs(LOOTGEAR) do
-    if (box[d[1]] or 0) > 0 then t[#t + 1] = "I|" .. d[1] .. "|" .. d[2] .. "  lv " .. box[d[1]] .. "|1" end
+    if (box[d[1]] or 0) > 0 then t[#t + 1] = "I|" .. d[1] .. "|" .. d[2] .. "  lv " .. box[d[1]] .. "|1|" .. yn(crateRoom(box, d[1])) end
+  end
+  for _, d in ipairs(nearDrops) do
+    if #t <= 14 then
+      local n = d.amt or 1
+      if d.kind == "weapon" or d.kind == "armor" or d.kind == "att" then n = 1 end
+      t[#t + 1] = "I|#" .. tostring(d.uid) .. "|" .. dropLabel(d) .. "|" .. n
+      local room
+      if d.kind == "armor" then room = hasRoom(d.key, nil, d.amt) else room = hasRoom(d.kind, d.key) end
+      t[#t] = t[#t] .. "|" .. yn(room)
+    end
   end
   return table.concat(t, "\n")
 end
 
 function takeLoot(box, key)
+  if string.sub(key, 1, 1) == "#" then
+    takeDrop(string.sub(key, 2))
+    return
+  end
+  -- full: it stays in the crate (a gun is switched instead)
+  if key ~= "weapon" and not crateRoom(box, key) then
+    log("No room for that")
+    return
+  end
   if key == "weapon" then
     self.addWeapon = box.weapon
     box.weapon = nil
@@ -3190,8 +3271,11 @@ function takeLoot(box, key)
 end
 
 function updateCrateWindow()
-  local box = self.crateBox
-  if box == nil or self.dead or time - (self.crateSeen or 0) > 0.3 then
+  local box = nil
+  if self.crateBox ~= nil and time - (self.crateSeen or 0) <= 0.3 then box = self.crateBox end
+  if box == nil and #nearDrops > 0 then box = groundBox end
+  curBox = box
+  if box == nil or self.dead then
     crateClosed = nil
     if crateShown then
       crateShown = false
@@ -3211,7 +3295,7 @@ function setBag(on)
   camera.bagOpen = on
   if on then
     camera.bagText = bagLines()
-    if crateShown then camera.bagText = crateLines(self.crateBox) end
+    if crateShown and curBox ~= nil then camera.bagText = crateLines(curBox) end
     bagT = 0.2
     playSound("pickup", 0.5, 1.3)
   end
@@ -3289,11 +3373,11 @@ function handleItems(dt)
     if crateShown then
       if tap == "close" then
         crateShown = false
-        crateClosed = self.crateBox
+        crateClosed = curBox
         setBag(false)
       else
-        takeLoot(self.crateBox, string.sub(tap, 2))
-        camera.bagText = crateLines(self.crateBox)
+        takeLoot(curBox, string.sub(tap, 2))
+        camera.bagText = crateLines(curBox)
       end
     else
       bagTapped(tap)
@@ -3304,7 +3388,7 @@ function handleItems(dt)
     if bagT <= 0 then
       bagT = 0.2
       camera.bagText = bagLines()
-      if crateShown then camera.bagText = crateLines(self.crateBox) end
+      if crateShown and curBox ~= nil then camera.bagText = crateLines(curBox) end
     end
   end
   updateBoost(dt)
