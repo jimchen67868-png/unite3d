@@ -170,6 +170,15 @@ class SettingsView(ctx: Context) : View(ctx) {
             else -> {
                 slider("Button size", 0.6f, 1.6f, { GameSettings.btnScale }, { GameSettings.btnScale = it })
                 slider("Button opacity", 0.2f, 1f, { GameSettings.btnOpacity }, { GameSettings.btnOpacity = it })
+                for (b in GameSettings.EXTRA) {
+                    val on = b in GameSettings.extras
+                    button((if (on) "REMOVE SECOND " else "ADD SECOND ") + b.uppercase() + " BUTTON") {
+                        if (on) GameSettings.extras.remove(b) else GameSettings.extras.add(b)
+                        onApply()
+                        GameSettings.save(context)
+                        invalidate()
+                    }
+                }
                 button("ADJUST BUTTON POSITIONS") { startLayout() }
                 button("RESET BUTTON POSITIONS") { GameSettings.resetLayout(); onApply(); GameSettings.save(context) }
             }

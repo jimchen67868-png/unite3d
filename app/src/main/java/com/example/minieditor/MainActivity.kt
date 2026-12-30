@@ -1405,7 +1405,22 @@ end
     }
 
     /** Reads the on-screen buttons. A button named "Jump" also feeds input.jump / input.jumpPressed. */
+    /** Puts the player's extra buttons ("Fire+" ...) into the scene, or takes them out. */
+    private fun syncExtraButtons() {
+        val places = mapOf("Fire" to (8f to 48f), "Jump" to (85f to 35f), "Aim" to (66f to 48f), "Crouch" to (77f to 75f))
+        for (base in GameSettings.EXTRA) {
+            val copy = scene.objects.firstOrNull { it.shape == Shape.BUTTON && it.name == "$base+" }
+            if (base !in GameSettings.extras) {
+                if (copy != null) scene.objects.remove(copy)
+            } else if (copy == null) {
+                val from = scene.objects.firstOrNull { it.shape == Shape.BUTTON && it.name == base } ?: continue
+                scene.addButton()?.let { it.name = "$base+"; it.x = places.getValue(base).first; it.y = places.getValue(base).second; it.sx = from.sx }
+            }
+        }
+    }
+
     private fun readButtons() {
+        syncExtraButtons()
         val bs = scene.objects.filter { o -> o.shape == Shape.BUTTON }
         val held = HashMap<String, Boolean>()
         val pressed = HashMap<String, Boolean>()
@@ -1417,9 +1432,10 @@ end
             val down = v.pressedNow
             val press = v.consumePress()
             if (press && b.name.equals("Settings", true)) settingsView.openPanel()      // the settings button of the scene
-            held[b.name] = down
-            pressed[b.name] = press
-            if (b.name.startsWith("jump", true)) { j = down; jp = press }
+            val real = b.name.removeSuffix("+")      // a second button does what the first one does
+            held[real] = down || held[real] == true
+            pressed[real] = press || pressed[real] == true
+            if (real.startsWith("jump", true)) { j = j || down; jp = jp || press }
             if (b.name == "Run") {
                 v.highlight = joystick.overRun      // the button lights up while the thumb is over it
                 // tell the stick where RUN is, so a thumb dragged into it starts auto-run
@@ -1539,6 +1555,7 @@ end
         camTargetName = "Player"
         Choreographer.getInstance().removeFrameCallback(frameCb)
         engine = null
+        scene.objects.removeAll { it.shape == Shape.BUTTON && it.name.endsWith("+") }
         adTestButton?.visibility = View.GONE
         audio?.release()
         audio = null
@@ -2823,6 +2840,7 @@ end
             joystick.alpha = if (playing) GameSettings.btnOpacity else 0.45f
             placeControl(joystick, j, (150 * JoystickView.ZONE).toInt())
         }
+        if (playing) syncExtraButtons()
         val bs = scene.objects.filter { o -> o.shape == Shape.BUTTON }
         ensureButtonViews(bs.size)
         for (i in 0 until buttonViews.size) {
@@ -2832,7 +2850,7 @@ end
             } else {
                 v.visibility = if (!playing || bs[i].opacity > 0.05f || GameSettings.layoutMode) View.VISIBLE else View.GONE
                 v.interactive = playing && !GameSettings.layoutMode
-                v.alpha = if (playing) GameSettings.btnOpacity else 0.45f
+                v.alpha = if (!playing) 0.45f else if (v.label.startsWith("GUN", true)) 0f else GameSettings.btnOpacity
                 v.label = bs[i].name.uppercase().take(10)
                 placeControl(v, bs[i], 90)
             }

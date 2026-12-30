@@ -39,6 +39,10 @@ object GameSettings {
     /** control name -> x (% of the screen width), y (% of the height), size factor */
     val layout = HashMap<String, FloatArray>()
 
+    /** Second copies of buttons that the player added (Settings > controls). The copy of "Fire" is the button "Fire+". */
+    val EXTRA = listOf("Fire", "Jump", "Aim", "Crouch")
+    val extras = HashSet<String>()
+
     private val VIEW = floatArrayOf(0.5f, 0.75f, 1f, 1.5f)
     val viewScale: Float get() = VIEW[viewLevel.coerceIn(0, 3)]
 
@@ -67,6 +71,8 @@ object GameSettings {
         botCount = sp.getInt("botCount", 999)
         revive = sp.getInt("reviveN", 0).coerceIn(0, 99)
         killGoal = sp.getInt("killGoalN", 0).coerceIn(0, 9999)
+        extras.clear()
+        extras.addAll((sp.getString("extras", "") ?: "").split(",").filter { it in EXTRA })
         layout.clear()
         val text = sp.getString("layout", "") ?: ""
         for (part in text.split(";")) {
@@ -91,6 +97,7 @@ object GameSettings {
             .putBoolean("shadows", shadows).putInt("viewLevel", viewLevel)
             .putFloat("btnScale", btnScale).putFloat("btnOpacity", btnOpacity)
             .putString("layout", sb.toString())
+            .putString("extras", extras.joinToString(","))
             .putString("serverUrl", serverUrl).putString("roomCode", roomCode).putInt("onlineMode", onlineMode).putInt("gameMode", gameMode).putInt("botCount", botCount).putInt("reviveN", revive).putInt("killGoalN", killGoal)
             .apply()
     }
