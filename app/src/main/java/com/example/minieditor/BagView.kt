@@ -71,6 +71,11 @@ class BagView(ctx: Context, private val onTap: (String) -> Unit) : View(ctx) {
 
     private fun hitKey(x: Float, y: Float): String? {
         if (closeR.contains(x, y)) return "close"
+        if (isCrate()) {
+            val items = rows.filter { it[0] == "I" }
+            for ((i, r) in items.withIndex()) if (crateR(i).contains(x, y)) return "k" + r.getOrElse(1) { "" }
+            return null
+        }
         for (i in 0 until 3) if (filled[i] && dropR(i).contains(x, y)) return "d" + (i + 1)
         for (i in 0 until 3) if (weaponR(i).contains(x, y)) return "w" + (i + 1)
         for (i in 0 until 4) if (ammoDropR(i).contains(x, y)) return "da" + (i + 1)
@@ -107,11 +112,37 @@ class BagView(ctx: Context, private val onTap: (String) -> Unit) : View(ctx) {
 
     private fun num(s: List<String>, i: Int): Int = s.getOrNull(i)?.toIntOrNull() ?: 0
 
+    private fun isCrate() = rows.firstOrNull()?.get(0) == "K"
+    private fun crateR(i: Int): RectF { val x = 5f + (i % 2) * 71f; val y = 19f + (i / 2) * 20f; return RectF(x, y, x + 69f, y + 18.5f) }
+
+    /** The crate window: two columns, tap an item to take it. */
+    private fun drawCrate(c: Canvas) {
+        val items = rows.filter { it[0] == "I" }
+        rect.set(0f, 0f, 150f, 22f + ((items.size + 1) / 2) * 20f)
+        box(c, rect, 0xCC15181C.toInt(), 0xFF3A424C.toInt(), 0.6f)
+        text(c, rows[0].getOrElse(1) { "" } + "'s Crate", 6f, 12f, 6f, 0xFFFFFFFF.toInt())
+        box(c, closeR, 0xFF2A323B.toInt(), 0xFF566270.toInt(), 0.5f)
+        text(c, "X", (closeR.left + closeR.right) / 2f, closeR.bottom - 3f, 6f, 0xFFFFFFFF.toInt(), Paint.Align.CENTER)
+        for ((i, r) in items.withIndex()) {
+            val b = crateR(i)
+            val key = r.getOrElse(1) { "" }
+            val yellow = key.startsWith("a") && key != "att" || key == "gren" || key == "flash"
+            box(c, b, if (yellow) 0xFFF2B722.toInt() else 0xFFD6D9DC.toInt(), 0, 0f)
+            text(c, r.getOrElse(2) { "" }, b.left + 4f, b.top + 7.5f, 5f, 0xFF111111.toInt())
+            text(c, r.getOrElse(3) { "" }, b.right - 3f, b.bottom - 3f, 5.5f, 0xFF111111.toInt(), Paint.Align.RIGHT)
+        }
+    }
+
     override fun onDraw(c: Canvas) {
         measure()
         c.save()
         c.translate(ox, oy)
         c.scale(scale, scale)
+        if (isCrate()) {
+            drawCrate(c)
+            c.restore()
+            return
+        }
         rect.set(0f, 0f, 150f, 168f)
         box(c, rect, 0xEE0E1217.toInt(), 0xFF3A424C.toInt(), 0.6f)
         text(c, "BACKPACK", 6f, 12f, 6.5f, 0xFFFFFFFF.toInt())

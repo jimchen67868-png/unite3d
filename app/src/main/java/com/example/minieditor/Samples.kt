@@ -3143,11 +3143,74 @@ function bagLines()
   return table.concat(t, "\n")
 end
 
+-- ===== the crate window, like PUBG: stand near a crate and tap what you want =====
+crateShown = false
+crateClosed = nil
+LOOTNAMES = { { "a556", "5.56mm", "R556" }, { "a9", "9mm", "R9" }, { "g12", "12 Gauge", "G12" }, { "a762", "7.62mm", "R762" },
+  { "aRkt", "Rocket", "Rkt" }, { "gren", "Frag Grenade", "Gren" }, { "med", "Medkit", "Med" }, { "pain", "Painkiller", "Pain" },
+  { "flash", "Flash Grenade", "Flash" } }
+LOOTGEAR = { { "att", "Attachment", "Att" }, { "helmet", "Helmet", "Helmet" }, { "vest", "Vest", "Vest" }, { "boots", "Boots", "Boots" } }
+
+function crateLines(box)
+  local t = { "K|" .. tostring(box.name or "Enemy") }
+  if box.weapon ~= nil then
+    local w = WEAPONS[box.weapon]
+    t[#t + 1] = "I|weapon|" .. tostring(w ~= nil and w.name or box.weapon) .. "|1"
+  end
+  for _, d in ipairs(LOOTNAMES) do
+    if (box[d[1]] or 0) > 0 then t[#t + 1] = "I|" .. d[1] .. "|" .. d[2] .. "|" .. box[d[1]] end
+  end
+  for _, d in ipairs(LOOTGEAR) do
+    if (box[d[1]] or 0) > 0 then t[#t + 1] = "I|" .. d[1] .. "|" .. d[2] .. "  lv " .. box[d[1]] .. "|1" end
+  end
+  return table.concat(t, "\n")
+end
+
+function takeLoot(box, key)
+  if key == "weapon" then
+    self.addWeapon = box.weapon
+    box.weapon = nil
+  end
+  for _, d in ipairs(LOOTNAMES) do
+    if d[1] == key and (box[key] or 0) > 0 then
+      local f = "add" .. d[3]
+      self[f] = (self[f] or 0) + box[key]
+      box[key] = 0
+    end
+  end
+  for _, d in ipairs(LOOTGEAR) do
+    if d[1] == key and (box[key] or 0) > 0 then
+      local f = "add" .. d[3] .. box[key]
+      self[f] = (self[f] or 0) + 1
+      box[key] = 0
+    end
+  end
+  playSound("pickup", 0.9, 0.8)
+end
+
+function updateCrateWindow()
+  local box = self.crateBox
+  if box == nil or self.dead or time - (self.crateSeen or 0) > 0.3 then
+    crateClosed = nil
+    if crateShown then
+      crateShown = false
+      setBag(false)
+    end
+  elseif crateShown and not bagOpenState then
+    crateShown = false
+    crateClosed = box
+  elseif not crateShown and crateClosed ~= box and not bagOpenState then
+    crateShown = true
+    setBag(true)
+  end
+end
+
 function setBag(on)
   bagOpenState = on
   camera.bagOpen = on
   if on then
     camera.bagText = bagLines()
+    if crateShown then camera.bagText = crateLines(self.crateBox) end
     bagT = 0.2
     playSound("pickup", 0.5, 1.3)
   end
@@ -3216,12 +3279,27 @@ function handleItems(dt)
   if input.buttonsPressed["Heal"] then healButton() end
   if input.buttonsPressed["Bag"] then setBag(not bagOpenState) end
   local tap = input.bagTap
-  if tap ~= nil and tap ~= "" and bagOpenState then bagTapped(tap) end
+  updateCrateWindow()
+  if tap ~= nil and tap ~= "" and bagOpenState then
+    if crateShown then
+      if tap == "close" then
+        crateShown = false
+        crateClosed = self.crateBox
+        setBag(false)
+      else
+        takeLoot(self.crateBox, string.sub(tap, 2))
+        camera.bagText = crateLines(self.crateBox)
+      end
+    else
+      bagTapped(tap)
+    end
+  end
   if bagOpenState then
     bagT = bagT - dt
     if bagT <= 0 then
       bagT = 0.2
       camera.bagText = bagLines()
+      if crateShown then camera.bagText = crateLines(self.crateBox) end
     end
   end
   updateBoost(dt)
@@ -7372,7 +7450,22 @@ function updateCrate(dt)
   crate.ry = deadT * 50
   if player == nil or player.dead then return end
   local dx, dz = player.x - crateX, player.z - crateZ
-  if dx * dx + dz * dz < 5 and math.abs(player.y - deadG) < 3.5 then lootCrate() end
+  if dx * dx + dz * dz < 5 and math.abs(player.y - deadG) < 3.5 then
+    player.crateBox = loot
+    player.crateSeen = time
+  end
+  -- everything taken: the crate goes away
+  local left = loot.weapon ~= nil
+  for _, k in ipairs({ "a556", "a9", "g12", "a762", "aRkt", "att", "gren", "med", "pain", "flash", "helmet", "vest", "boots" }) do
+    if (loot[k] or 0) > 0 then left = true end
+  end
+  if not left then
+    looted = true
+    lootT = deadT
+    crateGone()
+    destroy(crate)
+    crate = nil
+  end
 end
 
 function lootCrate()
