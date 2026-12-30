@@ -26,6 +26,16 @@ class HudView(ctx: Context) : View(ctx) {
     var helmetDur = 0
     var vest = 0
     var vestDur = 0
+    /** how many medkits and grenades (of the chosen kind) you have */
+    var meds = 0
+    var nades = 0
+    private var slotTexts = listOf("", "", "")
+    private var cur = 0
+    private var pick = ""
+    private var list = ""
+    private var feed = ""
+    var healName = ""
+    var nadeName = ""
     /** pixels at the bottom that something else covers (the bar of the editor) */
     var bottomPad = 0
 
@@ -47,6 +57,23 @@ class HudView(ctx: Context) : View(ctx) {
         val nr = t.get("remaining").optint(0)
         val nk = t.get("kills").optint(0)
         val ng = t.get("bag").optint(0)
+        val nm = t.get("meds").optint(0)
+        val nn = t.get("nades").optint(0)
+        val hn = t.get("healName").optjstring("")
+        val gn = t.get("nadeName").optjstring("")
+        if (nm != meds || nn != nades || hn != healName || gn != nadeName) {
+            meds = nm; nades = nn; healName = hn; nadeName = gn
+            postInvalidateOnAnimation()
+        }
+        val ns = (1..3).map { t.get("slot$it").optjstring("") }
+        val nc = t.get("cur").optint(0)
+        val np = t.get("pick").optjstring("")
+        val nl = t.get("list").optjstring("")
+        val nf = t.get("feed").optjstring("")
+        if (ns != slotTexts || nc != cur || np != pick || nl != list || nf != feed) {
+            slotTexts = ns; cur = nc; pick = np; list = nl; feed = nf
+            postInvalidateOnAnimation()
+        }
         val nhl = t.get("helmet").optint(0)
         val nhd = t.get("helmetDur").optint(0)
         val nvl = t.get("vest").optint(0)
@@ -130,12 +157,50 @@ class HudView(ctx: Context) : View(ctx) {
         c.drawText(hp.toInt().coerceAtLeast(0).toString(), left + barW + 10f * u, bottom, text)
         text.clearShadowLayer()
 
-        // helmet and vest, left of the bag
-        drawArmor(c, left - 184f * u, py - 24f * u, u, true, helmet, helmetDur)
-        drawArmor(c, left - 132f * u, py - 24f * u, u, false, vest, vestDur)
+        // the counts above the Heal and Grenade buttons, the two circles right of the life bar
+        text.textAlign = Paint.Align.CENTER
+        text.textSize = 16f * u
+        text.color = 0xFFFFFFFF.toInt()
+        text.setShadowLayer(3f * u, 0f, 0f, 0xFF000000.toInt())
+        c.drawText("$healName x$meds", width * 0.31f, height * 0.73f, text)
+        c.drawText("$nadeName x$nades", width * 0.69f, height * 0.73f, text)
+        text.clearShadowLayer()
+
+        // gun slots under the 3, 1 and 2 buttons; the one in your hands is yellow
+        val xs = floatArrayOf(0.46f, 0.54f, 0.38f)
+        for (i in 0 until 3) {
+            if (slotTexts[i].isEmpty()) continue
+            label(c, slotTexts[i], width * xs[i], height * 0.935f, 13f * u, if (cur == i + 1) 0xFFFFD54F.toInt() else 0xFFFFFFFF.toInt())
+        }
+        // the list of the ^ arrow, going up from it
+        if (pick.isNotEmpty()) {
+            val x = width * (if (pick == "H") 0.31f else 0.69f)
+            val rows = list.split("\n")
+            for ((i, row) in rows.withIndex()) {
+                val y = height * 0.68f - (rows.size - 1 - i) * 30f * u
+                fill.color = 0x99000000.toInt()
+                rect.set(x - 60f * u, y - 21f * u, x + 60f * u, y + 7f * u)
+                c.drawRect(rect, fill)
+                label(c, row, x, y, 16f * u, if (row.startsWith(">")) 0xFFFFD54F.toInt() else 0xFFFFFFFF.toInt())
+            }
+        }
+        // kill messages at the left
+        if (feed.isNotEmpty()) {
+            text.textSize = 16f * u
+            fill.color = 0x99000000.toInt()
+            rect.set(8f * u, height * 0.40f, 28f * u + text.measureText(feed), height * 0.40f + 30f * u)
+            c.drawRect(rect, fill)
+            text.textAlign = Paint.Align.LEFT
+            text.color = 0xFFFFFFFF.toInt()
+            c.drawText(feed, 18f * u, height * 0.40f + 21f * u, text)
+        }
+
+        // helmet and vest, beside the bag
+        drawArmor(c, width * 0.12f, py - 24f * u, u, true, helmet, helmetDur)
+        drawArmor(c, width * 0.12f + 52f * u, py - 24f * u, u, false, vest, vestDur)
 
         // the bag (a small backpack) with the number of things in it
-        val bx = left - 78f * u
+        val bx = width * 0.07f
         val by = py - 20f * u
         fill.color = 0xCC3A3F44.toInt()
         rect.set(bx, by + 8f * u, bx + 30f * u, by + 40f * u)
@@ -198,5 +263,14 @@ class HudView(ctx: Context) : View(ctx) {
         fill.color = if (dur > 30) 0xFFFFFFFF.toInt() else 0xFFFF3B30.toInt()
         rect.set(x + 5f * u, y + 41f * u, x + 5f * u + 36f * u * (dur.coerceIn(0, 100) / 100f), y + 45f * u)
         c.drawRect(rect, fill)
+    }
+
+    private fun label(c: Canvas, s: String, x: Float, y: Float, size: Float, color: Int) {
+        text.textAlign = Paint.Align.CENTER
+        text.textSize = size
+        text.color = color
+        text.setShadowLayer(size / 5f, 0f, 0f, 0xFF000000.toInt())
+        c.drawText(s, x, y, text)
+        text.clearShadowLayer()
     }
 }

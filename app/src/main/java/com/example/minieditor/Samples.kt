@@ -472,6 +472,14 @@ function publishHud()
   h.hp = self.hp
   if self.dead then h.hp = 0 end
   h.boost = boost or 0
+  h.meds = medkits
+  h.healName = "Med"
+  if healType == 2 then
+    h.meds = painkillers
+    h.healName = "Pain"
+  end
+  h.nadeName = ({ "Frag", "Smoke", "Fire", "Flash" })[nadeType]
+  h.nades = nadeCount(nadeType)
   -- helmet and vest: level 0 to 3, and what is left of it (percent)
   for _, k in ipairs({ "helmet", "vest" }) do
     local a = arm[k]
@@ -481,6 +489,35 @@ function publishHud()
     h[k .. "Dur"] = left
   end
   h.kills = self.kills or 0
+  -- the gun slots like PUBG: name and bullets
+  for i = 1, 3 do
+    local k = slots[i]
+    local text = ""
+    if k ~= nil then
+      local m = mags[k] or 0
+      if i == cur then m = mag or 0 end
+      text = WEAPONS[k].name .. "  " .. math.floor(m) .. "/" .. math.floor(ammoBag[WEAPONS[k].ammo] or 0)
+    end
+    h["slot" .. i] = text
+  end
+  h.cur = cur
+  if unarmed then h.cur = 0 end
+  -- the list that the ^ arrows open for 3 seconds, the chosen one has a > mark
+  h.pick = ""
+  h.list = ""
+  if time < pickUntil then
+    h.pick = pickKind
+    local names, counts, sel = { "Med", "Pain" }, { medkits, painkillers }, healType
+    if pickKind == "G" then
+      names, counts, sel = { "Frag", "Smoke", "Fire", "Flash" }, { grenades, smokes, fires, flashes }, nadeType
+    end
+    local t = {}
+    for i = 1, #names do
+      t[i] = (i == sel and "> " or "") .. names[i] .. "  " .. counts[i]
+    end
+    h.list = table.concat(t, "\n")
+  end
+  if time < feedUntil then h.feed = feedText else h.feed = "" end
   -- the weapon in your hands and its bullets
   if unarmed or W == nil then
     h.gun = "FIST"
@@ -2513,9 +2550,9 @@ function mpHandle(m)
       remotes[killer].kills = (remotes[killer].kills or 0) + 1
     end
     if killer == net.id then
-      log("You killed player " .. id .. "!")
+      feed("You killed player " .. id .. "!")
     elseif killer ~= 0 then
-      log("Player " .. id .. " was killed by player " .. killer)
+      feed("Player " .. id .. " was killed by player " .. killer)
     else
       log("Player " .. id .. " is dead")
     end
@@ -2947,17 +2984,34 @@ function updateBoost(dt)
 end
 
 -- the HEAL button: a medkit when your health is low, otherwise a painkiller
+-- the arrow over the Heal circle: medkit or painkiller
+healType = 1
+pickKind = ""
+pickUntil = 0
+feedText = ""
+feedUntil = 0
+
+function feed(text)
+  feedText = text
+  feedUntil = time + 5
+  log(text)
+end
+
+function cycleHeal()
+  pickKind = "H"
+  pickUntil = time + 3
+  healType = healType % 2 + 1
+  if healType == 1 then log("Heal: medkit (" .. medkits .. " left)") else log("Heal: painkiller (" .. painkillers .. " left)") end
+  playSound("pin", 0.3, 1.5)
+end
+
 function healButton()
-  if medkits > 0 and self.hp < 60 then
-    useMedkit()
-  elseif painkillers > 0 and boost < 100 and painT <= 0 then
-    usePainkiller()
-  elseif medkits > 0 and self.hp < 100 then
-    useMedkit()
-  elseif painT > 0 then
+  if painT > 0 then
     log("You are taking a painkiller...")
+  elseif healType == 2 then
+    usePainkiller()
   else
-    log("Nothing to heal with (medkit or painkiller)")
+    useMedkit()
   end
 end
 
@@ -3157,7 +3211,8 @@ function handleItems(dt)
   updateSwap(dt)
   if input.buttonsPressed["Aim"] and not unarmed then toggleAim() end
   nadeInput(dt)
-  if input.buttonsPressed["Nade"] then cycleNade() end
+  if input.buttonsPressed["^G"] then cycleNade() end
+  if input.buttonsPressed["^H"] then cycleHeal() end
   if input.buttonsPressed["Heal"] then healButton() end
   if input.buttonsPressed["Bag"] then setBag(not bagOpenState) end
   local tap = input.bagTap
@@ -4779,7 +4834,7 @@ function updateBullets(dt)
             local ds = ""
             if dist > 40 then ds = "  (" .. math.floor(dist) .. " m)" end
             if e.hp <= 0 then
-              if head then log("Headshot! Enemy down!  " .. countAlive() .. " left" .. ds) else log("Enemy down!  " .. countAlive() .. " left" .. ds) end
+              if head then feed("Headshot! Enemy down!  " .. countAlive() .. " left" .. ds) else feed("Enemy down!  " .. countAlive() .. " left" .. ds) end
             elseif head then
               log("Headshot!" .. ds)
             end
@@ -5134,6 +5189,8 @@ end
 
 -- the NADE button: frag grenade, smoke grenade, fire grenade, flash grenade
 function cycleNade()
+  pickKind = "G"
+  pickUntil = time + 3
   nadeType = nadeType % 4 + 1
   log("Throwing: " .. NADENAMES[nadeType] .. " (" .. nadeCount(nadeType) .. " left)")
   playSound("pin", 0.3, 1.5)
@@ -12795,9 +12852,9 @@ end
         mk(scene, Shape.CUBE, "Game Rules", 0f, -4f, 0f, 0.3f, 0.3f, 0.3f, floatArrayOf(0.9f, 0.8f, 0.2f), rulesScript).let { it.shadow = false; it.collider = 0; it.opacity = 0f }
 
         scene.addJoystick()
-        scene.addButton()?.let { it.name = "Jump"; it.x = 90f; it.y = 48f; it.sx = 0.9f }
-        scene.addButton()?.let { it.name = "Fire"; it.x = 78f; it.y = 66f; it.sx = 1.3f }
-        scene.addButton()?.let { it.name = "Reload"; it.x = 62f; it.y = 70f; it.sx = 0.9f }
+        scene.addButton()?.let { it.name = "Jump"; it.x = 95f; it.y = 66f; it.sx = 0.9f }
+        scene.addButton()?.let { it.name = "Fire"; it.x = 85f; it.y = 66f; it.sx = 1.3f }
+        scene.addButton()?.let { it.name = "Reload"; it.x = 77f; it.y = 89f; it.sx = 0.9f }
         scene.addButton()?.let { it.name = "View"; it.x = 62f; it.y = 52f; it.sx = 0.8f }
         scene.addButton()?.let { it.name = "Drive"; it.x = 90f; it.y = 30f; it.sx = 0.9f }
         scene.addButton()?.let { it.name = "Seat"; it.x = 75f; it.y = 34f; it.sx = 0.8f }
@@ -12806,18 +12863,19 @@ end
         scene.addButton()?.let { it.name = "Descend"; it.x = 75f; it.y = 16f; it.sx = 0.9f }
         scene.addButton()?.let { it.name = "Weapon"; it.x = 46f; it.y = 66f; it.sx = 0.9f }
         scene.addButton()?.let { it.name = "Settings"; it.x = 95f; it.y = 8f; it.sx = 0.6f }      // opens the settings screen
-        scene.addButton()?.let { it.name = "Aim"; it.x = 76f; it.y = 48f; it.sx = 0.9f }
-        scene.addButton()?.let { it.name = "Grenade"; it.x = 92f; it.y = 70f; it.sx = 0.9f }
-        scene.addButton()?.let { it.name = "Nade"; it.x = 77f; it.y = 84f; it.sx = 0.8f }
-        scene.addButton()?.let { it.name = "Heal"; it.x = 46f; it.y = 80f; it.sx = 0.8f }
-        scene.addButton()?.let { it.name = "Bag"; it.x = 62f; it.y = 86f; it.sx = 0.8f }
+        scene.addButton()?.let { it.name = "Aim"; it.x = 95f; it.y = 50f; it.sx = 0.9f }
+        scene.addButton()?.let { it.name = "Grenade"; it.x = 69f; it.y = 91f; it.sx = 0.7f }
+        scene.addButton()?.let { it.name = "^G"; it.x = 69f; it.y = 80f; it.sx = 0.45f }
+        scene.addButton()?.let { it.name = "^H"; it.x = 31f; it.y = 80f; it.sx = 0.45f }
+        scene.addButton()?.let { it.name = "Heal"; it.x = 31f; it.y = 91f; it.sx = 0.7f }
+        scene.addButton()?.let { it.name = "Bag"; it.x = 7f; it.y = 88f; it.sx = 0.8f }
         scene.addButton()?.let { it.name = "Run"; it.x = 18f; it.y = 34f; it.sx = 0.9f }
-        scene.addButton()?.let { it.name = "1"; it.x = 14f; it.y = 88f; it.sx = 0.7f }
-        scene.addButton()?.let { it.name = "2"; it.x = 26f; it.y = 88f; it.sx = 0.7f }
-        scene.addButton()?.let { it.name = "3"; it.x = 38f; it.y = 88f; it.sx = 0.7f }
-        scene.addButton()?.let { it.name = "Fist"; it.x = 50f; it.y = 88f; it.sx = 0.7f }
-        scene.addButton()?.let { it.name = "Crouch"; it.x = 91f; it.y = 59f; it.sx = 0.8f }
-        scene.addButton()?.let { it.name = "Prone"; it.x = 91f; it.y = 82f; it.sx = 0.8f }
+        scene.addButton()?.let { it.name = "1"; it.x = 46f; it.y = 85f; it.sx = 0.7f }
+        scene.addButton()?.let { it.name = "2"; it.x = 54f; it.y = 85f; it.sx = 0.7f }
+        scene.addButton()?.let { it.name = "3"; it.x = 38f; it.y = 85f; it.sx = 0.7f }
+        scene.addButton()?.let { it.name = "Fist"; it.x = 62f; it.y = 85f; it.sx = 0.7f }
+        scene.addButton()?.let { it.name = "Crouch"; it.x = 85f; it.y = 89f; it.sx = 0.8f }
+        scene.addButton()?.let { it.name = "Prone"; it.x = 93f; it.y = 89f; it.sx = 0.8f }
         Rig.apply(scene)
         scene.selected = null
     }
