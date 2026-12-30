@@ -584,10 +584,6 @@ class SceneRenderer(private val scene: Scene) : GLSurfaceView.Renderer {
                 float wf = 0.02 + 0.98 * pow(1.0 - nv, 4.0);
                 c = mix(c, env, clamp(wf * 0.9 + 0.06, 0.0, 1.0));
                 alpha = clamp(alpha + wf * 0.6, 0.0, 1.0);
-                // white foam on the wave crests, more of it the bigger the waves
-                float foam = smoothstep(0.5, 0.95, vWaveH) * uFoam;
-                c = mix(c, vec3(0.95, 0.97, 1.0) * (0.55 + 0.45 * max(light.r, 0.3)), foam * 0.85);
-                alpha = clamp(alpha + foam * 0.7, 0.0, 1.0);
             } else {
                 float f0 = 0.03 + 0.55 * uSpec * uGloss;
                 float fresnel = f0 + (1.0 - f0) * pow(1.0 - nv, 5.0);

@@ -472,6 +472,14 @@ function publishHud()
   h.hp = self.hp
   if self.dead then h.hp = 0 end
   h.boost = boost or 0
+  -- helmet and vest: level 0 to 3, and what is left of it (percent)
+  for _, k in ipairs({ "helmet", "vest" }) do
+    local a = arm[k]
+    local left = 0
+    if a.lvl > 0 then left = math.floor(100 * a.dur / ARMORDEF[k].dur[a.lvl]) end
+    h[k] = a.lvl
+    h[k .. "Dur"] = left
+  end
   h.kills = self.kills or 0
   -- the weapon in your hands and its bullets
   if unarmed or W == nil then
@@ -6070,7 +6078,7 @@ function fxSpawn(x, y, z, sx, sy, sz, r, g, b, op, shape)
 end
 
 function ripple(x, y, z)
-  local o = fxSpawn(x, y, z, 0.8, 0.05, 0.8, 0.8, 0.92, 1, 0.55)
+  local o = fxSpawn(x, y, z, 0.8, 0.02, 0.8, 0.8, 0.92, 1, 0.3)
   if o ~= nil then
     o.kind = "ripple"
     o.life = 0.9
@@ -6080,33 +6088,12 @@ function ripple(x, y, z)
 end
 
 function splash(x, y, z, n)
-  for i = 1, n do
-    local o = fxSpawn(x, y, z, 0.18, 0.18, 0.18, 0.75, 0.9, 1, 0.8)
-    if o ~= nil then
-      local a = math.random() * 6.28
-      local sp = 1 + math.random() * 2.5
-      o.kind = "drop"
-      o.vx = math.cos(a) * sp
-      o.vz = math.sin(a) * sp
-      o.vy = 3 + math.random() * 3
-      o.life = 0.8
-      o.baseY = y
-      fx[#fx + 1] = o
-    end
-  end
+  -- like PUBG: only soft rings on the water, no balls
   ripple(x, y + 0.03, z)
 end
 
 function bubble(x, y, z, surface)
-  local o = fxSpawn(x, y, z, 0.12, 0.12, 0.12, 0.85, 0.95, 1, 0.6)
-  if o ~= nil then
-    o.kind = "bubble"
-    o.vy = 1.2 + math.random() * 0.8
-    o.life = 3
-    o.surf = surface
-    o.ph = math.random() * 6
-    fx[#fx + 1] = o
-  end
+  -- no bubbles
 end
 
 function updateFx(dt)
@@ -6126,7 +6113,7 @@ function updateFx(dt)
       local k = o.age / 0.9
       o.sx = 0.8 + k * 3.5
       o.sz = o.sx
-      o.opacity = 0.55 * (1 - k)
+      o.opacity = 0.3 * (1 - k)
     elseif o.kind == "bubble" then
       o.y = o.y + o.vy * dt
       o.x = o.x + math.sin(time * 5 + o.ph) * 0.25 * dt
