@@ -74,6 +74,27 @@ class BagView(ctx: Context, private val onTap: (String) -> Unit) : View(ctx) {
     /** What can be tapped in the backpack: filled while it is drawn, the small DROP tags first. */
     private val hits = ArrayList<Pair<String, RectF>>()
 
+    /** What can be dragged. kind: 0 = item in the list, 1 = gun, 2 = armor you wear. */
+    private class Drag(val r: RectF, val dropKey: String, val useKey: String, val label: String, val kind: Int)
+    private val drags = ArrayList<Drag>()
+    private var held: Drag? = null
+    private var dragging = false
+    private var downX = 0f
+    private var downY = 0f
+    private var dragX = 0f
+    private var dragY = 0f
+    private var activeGun: RectF? = null
+
+    /** What happens when the dragged thing is let go at (x, y); null = nothing, it goes back. */
+    private fun dragResult(d: Drag, x: Float, y: Float): String? {
+        val outside = x < 0f || y < 0f || x > 260f || y > 150f
+        return when (d.kind) {
+            0 -> if (d.useKey.startsWith("t") && activeGun?.contains(x, y) == true) d.useKey else if (outside || x < 150f) d.dropKey else null
+            1 -> if (outside || x < 35f) d.dropKey else null
+            else -> if (outside || x > 152f) d.dropKey else null
+        }
+    }
+
     private fun hitKey(x: Float, y: Float): String? {
         if (closeR.contains(x, y)) return "close"
         if (isCrate()) {
@@ -138,6 +159,15 @@ class BagView(ctx: Context, private val onTap: (String) -> Unit) : View(ctx) {
             return
         }
         drawBag(c)
+        val d = held
+        if (d != null && dragging) {
+            val goes = dragResult(d, dragX, dragY)
+            val b = RectF(dragX - 28f, dragY - 10f, dragX + 28f, dragY + 8f)
+            box(c, b, if (goes == null) 0xCCD6D9DC.toInt() else if (goes == d.dropKey) 0xEEFF8A80.toInt() else 0xEEF2B722.toInt(), 0, 0f)
+            text(c, d.label, b.centerX(), b.top + 7f, 4.6f, 0xFF111111.toInt(), Paint.Align.CENTER)
+            val hint = if (goes == null) "" else if (goes == d.dropKey) "let go: DROP" else "let go: PUT ON GUN"
+            text(c, hint, b.centerX(), b.top + 14.5f, 4.4f, 0xFF111111.toInt(), Paint.Align.CENTER)
+        }
         c.restore()
     }
 
@@ -151,6 +181,8 @@ class BagView(ctx: Context, private val onTap: (String) -> Unit) : View(ctx) {
     /** Like PUBG: what you wear at the left, the guns in the middle, the bag's list at the right. */
     private fun drawBag(c: Canvas) {
         hits.clear()
+        drags.clear()
+        activeGun = null
         val white = 0xFFFFFFFF.toInt()
         val grey = 0xFF9AA4B0.toInt()
         val yellow = 0xFFF2B722.toInt()
@@ -172,6 +204,7 @@ class BagView(ctx: Context, private val onTap: (String) -> Unit) : View(ctx) {
                 rect.set(b.left + 2f, b.top + 16f, b.left + 2f + 26f * k, b.top + 18f)
                 box(c, rect, white, 0, 0f)
                 drop(c, "dr" + (ri + 1), b.left + 7f, b.bottom - 9f)
+                drags.add(Drag(b, "dr" + (ri + 1), "", r.getOrElse(1) { "" }, 2))
             }
             ri++
         }
@@ -199,6 +232,8 @@ class BagView(ctx: Context, private val onTap: (String) -> Unit) : View(ctx) {
                 if (active) text(c, "Equipped", b.left + 4f, b.bottom - 4f, 4.5f, yellow)
                 drop(c, "d" + (slot + 1), b.right - 19f, b.bottom - 10f)
                 hits.add("w" + (slot + 1) to b)
+                drags.add(Drag(b, "d" + (slot + 1), "", r.getOrElse(1) { "" }, 1))
+                if (active) activeGun = b
             } else text(c, "EMPTY", b.centerX(), b.centerY() + 2f, 5f, grey, Paint.Align.CENTER)
             slot++
         }
@@ -234,6 +269,7 @@ class BagView(ctx: Context, private val onTap: (String) -> Unit) : View(ctx) {
             text(c, it[1], x + 2f, y + 15.5f, 6f, 0xFF111111.toInt())
             drop(c, it[3], b.right - 17f, b.bottom - 9f)
             if (it[2].isNotEmpty()) hits.add(it[2] to b)
+            drags.add(Drag(b, it[3], it[2], it[0], 0))
         }
     }
 
@@ -245,15 +281,37 @@ class BagView(ctx: Context, private val onTap: (String) -> Unit) : View(ctx) {
             MotionEvent.ACTION_DOWN -> {
                 if (lx < 0f || ly < 0f || lx > (if (isCrate()) 150f else 260f) || ly > (if (isCrate()) 168f else 150f)) return false   // outside the panel: the game gets the touch
                 downKey = hitKey(lx, ly)
+                downX = lx
+                downY = ly
+                dragging = false
+                held = if (isCrate()) null else drags.firstOrNull { it.r.contains(lx, ly) }
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (held != null && (dragging || kotlin.math.hypot(lx - downX, ly - downY) > 6f)) {
+                    dragging = true
+                    dragX = lx
+                    dragY = ly
+                    invalidate()
+                }
                 return true
             }
             MotionEvent.ACTION_UP -> {
                 val d = downKey
                 downKey = null
-                if (d != null && d == hitKey(lx, ly)) onTap(d)
+                val h = held
+                held = null
+                if (h != null && dragging) {
+                    dragResult(h, lx, ly)?.let { onTap(it) }
+                    invalidate()
+                } else if (d != null && d == hitKey(lx, ly)) onTap(d)
+                dragging = false
                 return true
             }
             MotionEvent.ACTION_CANCEL -> {
+                held = null
+                dragging = false
+                invalidate()
                 downKey = null
                 return true
             }
