@@ -518,6 +518,10 @@ function publishHud()
     end
     h.list = table.concat(t, "\n")
   end
+  if self.botFeed ~= nil then      -- a soldier killed a soldier
+    feed(self.botFeed)
+    self.botFeed = nil
+  end
   if time < feedUntil then h.feed = feedText else h.feed = "" end
   -- the weapon in your hands and its bullets
   if unarmed or W == nil then
@@ -3184,7 +3188,7 @@ LOOTGEAR = { { "att", "Attachment", "Att" }, { "helmet", "Helmet", "Helmet" }, {
 function hasRoom(kind, key, lvl)
   if kind == "weapon" then
     for i = 1, #slots do
-      if slots[i] == key then return true end
+      if slots[i] == key then return false end      -- you carry this gun already: grey
     end
     return #slots < MAXWEAPONS
   end
@@ -3213,6 +3217,25 @@ function yn(v)
   return "0"
 end
 
+-- a thing that lies on the map: what kind it is, from the field it gives
+function mapKind(it)
+  local f = it.field
+  if f == "addWeapon" then
+    return "weapon", it.n, nil, WEAPONS[it.n] ~= nil and WEAPONS[it.n].name or it.n, 1
+  end
+  local ammo = { addR556 = "r556", addR9 = "r9", addG12 = "g12", addR762 = "r762", addRkt = "rkt" }
+  if ammo[f] ~= nil then return "ammo", ammo[f], nil, AMMONAMES[ammo[f]], it.n end
+  local simple = { addMed = { "med", "Medkit" }, addGren = { "gren", "Frag Grenade" }, addPain = { "pain", "Painkiller" },
+    addFlash = { "flash", "Flash Grenade" }, addSmoke = { "smoke", "Smoke Grenade" }, addFire = { "fire", "Fire Bottle" } }
+  if simple[f] ~= nil then return simple[f][1], nil, nil, simple[f][2], it.n end
+  for _, k in ipairs({ "Helmet", "Vest", "Boots" }) do
+    local lvl = tonumber(string.match(f, "^add" .. k .. "(%d)$") or "")
+    if lvl ~= nil then return string.lower(k), nil, lvl, k .. "  lv " .. lvl, 1 end
+  end
+  local att = tonumber(string.match(f, "^addAtt(%d)$") or "")
+  return "att", nil, nil, ATTSHORT[att or 0] or "Attachment", 1
+end
+
 function crateLines(box)
   local t = { "K|" .. tostring(box.name or "Enemy") }
   if box == groundBox then t[1] = "K|*On the ground" end
@@ -3236,10 +3259,29 @@ function crateLines(box)
       t[#t] = t[#t] .. "|" .. yn(room)
     end
   end
+  for name, it in pairs(self.mapItems or {}) do
+    if time - it.seen < 0.3 and #t <= 14 then
+      local kind, key, lvl, label, n = mapKind(it)
+      t[#t + 1] = "I|@" .. name .. "|" .. label .. "|" .. n .. "|" .. yn(hasRoom(kind, key, lvl))
+    end
+  end
   return table.concat(t, "\n")
 end
 
 function takeLoot(box, key)
+  if string.sub(key, 1, 1) == "@" then
+    local it = (self.mapItems or {})[string.sub(key, 2)]
+    if it == nil then return end
+    local kind, k, lvl = mapKind(it)
+    if kind ~= "weapon" and not hasRoom(kind, k, lvl) then
+      log("No room for that")
+      return
+    end
+    it.take()
+    self.mapItems[string.sub(key, 2)] = nil
+    playSound("pickup", 0.8)
+    return
+  end
   if string.sub(key, 1, 1) == "#" then
     takeDrop(string.sub(key, 2))
     return
@@ -3270,10 +3312,30 @@ function takeLoot(box, key)
   playSound("pickup", 0.9, 0.8)
 end
 
+autoNext = 0
+
+-- Settings > AUTO PICKUP: take the yellow things one by one
+function autoTake()
+  if not input.autoPickup or self.dead or curBox == nil or time < autoNext then return end
+  for line in string.gmatch(crateLines(curBox), "[^\n]+") do
+    local key, ok = string.match(line, "^I|([^|]*)|.*|(%d)$")
+    if ok == "1" then
+      takeLoot(curBox, key)
+      autoNext = time + 0.5
+      return
+    end
+  end
+end
+
 function updateCrateWindow()
   local box = nil
   if self.crateBox ~= nil and time - (self.crateSeen or 0) <= 0.3 then box = self.crateBox end
   if box == nil and #nearDrops > 0 then box = groundBox end
+  if box == nil then
+    for _, it in pairs(self.mapItems or {}) do
+      if time - it.seen < 0.3 then box = groundBox end
+    end
+  end
   curBox = box
   if box == nil or self.dead then
     crateClosed = nil
@@ -3369,6 +3431,7 @@ function handleItems(dt)
   if input.buttonsPressed["Bag"] then setBag(not bagOpenState) end
   local tap = input.bagTap
   updateCrateWindow()
+  autoTake()
   if tap ~= nil and tap ~= "" and bagOpenState then
     if crateShown then
       if tap == "close" then
@@ -6925,6 +6988,7 @@ function update(dt)
       -- the kill goes to the one who hurt me last (a soldier, or another player)
       if self.lastBotHit ~= nil then
         self.lastBotHit.kills = (self.lastBotHit.kills or 0) + 1
+        self.botFeed = tostring(self.lastBotHit.name) .. "  killed you"
       elseif mpOn and lastHitBy ~= nil and lastHitBy > 0 and remotes[lastHitBy] ~= nil then
         remotes[lastHitBy].kills = (remotes[lastHitBy].kills or 0) + 1
       end
@@ -8528,6 +8592,7 @@ function update(dt)
       -- the kill is counted for the one who hurt him last
       if self.lastAttacker ~= nil then
         self.lastAttacker.kills = (self.lastAttacker.kills or 0) + 1
+        player.botFeed = tostring(self.lastAttacker.name) .. "  killed  " .. tostring(self.name)
       elseif self.hitByPlayer then
         player.kills = (player.kills or 0) + 1
       elseif self.lastRemote ~= nil then
@@ -10951,11 +11016,15 @@ end
 
 function oncollide(other)
   if taken > 0 or other.name ~= "Player" or other.dead then return end
-  if (other.nMed or 0) >= 4 then return end
-  other.addMed = (other.addMed or 0) + 1
-  playSound("pickup", 0.8)
-  taken = 25
-  self.y = -50
+  -- not taken by walking over it: it is offered in the loot window
+  other.mapItems = other.mapItems or {}
+  local item = self
+  other.mapItems[self.name] = { field = "addMed", n = 1, seen = time, take = function()
+    if taken > 0 then return end
+    other.addMed = (other.addMed or 0) + 1
+    taken = 25
+    item.y = -50
+  end }
 end
 """
 
@@ -10992,10 +11061,15 @@ end
 
 function oncollide(other)
   if taken > 0 or other.name ~= "Player" or other.dead then return end
-  other.%F% = (other.%F% or 0) + %N%
-  playSound("pickup", 0.8, 1.2)
-  taken = 25
-  self.y = -50
+  -- not taken by walking over it: it is offered in the loot window
+  other.mapItems = other.mapItems or {}
+  local item = self
+  other.mapItems[self.name] = { field = "%F%", n = %N%, seen = time, take = function()
+    if taken > 0 then return end
+    other.%F% = (other.%F% or 0) + %N%
+    taken = 25
+    item.y = -50
+  end }
 end
 """
     private val BR_WEAPON = """-- A weapon on the ground: walk over it to put it in your bag. It comes back after 60 seconds.
@@ -11031,10 +11105,15 @@ end
 
 function oncollide(other)
   if taken > 0 or other.name ~= "Player" or other.dead then return end
-  other.addWeapon = "%W%"
-  playSound("pickup", 0.8, 0.8)
-  taken = 60
-  self.y = -50
+  -- not taken by walking over it: it is offered in the loot window
+  other.mapItems = other.mapItems or {}
+  local item = self
+  other.mapItems[self.name] = { field = "addWeapon", n = "%W%", seen = time, take = function()
+    if taken > 0 then return end
+    other.addWeapon = "%W%"
+    taken = 60
+    item.y = -50
+  end }
 end
 """
     private val BR_GRENADE = """-- Grenades: walk over them to put two in your bag. They come back after 40 seconds.
@@ -11070,11 +11149,15 @@ end
 
 function oncollide(other)
   if taken > 0 or other.name ~= "Player" or other.dead then return end
-  if (other.nGren or 0) >= 5 then return end
-  other.addGren = (other.addGren or 0) + 2
-  playSound("pickup", 0.8, 0.9)
-  taken = 40
-  self.y = -50
+  -- not taken by walking over it: it is offered in the loot window
+  other.mapItems = other.mapItems or {}
+  local item = self
+  other.mapItems[self.name] = { field = "addGren", n = 2, seen = time, take = function()
+    if taken > 0 then return end
+    other.addGren = (other.addGren or 0) + 2
+    taken = 40
+    item.y = -50
+  end }
 end
 """
     private val FLOOR = """-- Game manager: 30 second timer

@@ -43,6 +43,9 @@ object GameSettings {
     val EXTRA = listOf("Fire", "Jump", "Aim", "Crouch")
     val extras = HashSet<String>()
 
+    /** Like PUBG: near loot, the things you have room for are picked up by themselves, one at a time. */
+    var autoPickup = false
+
     private val VIEW = floatArrayOf(0.5f, 0.75f, 1f, 1.5f)
     val viewScale: Float get() = VIEW[viewLevel.coerceIn(0, 3)]
 
@@ -71,6 +74,7 @@ object GameSettings {
         botCount = sp.getInt("botCount", 999)
         revive = sp.getInt("reviveN", 0).coerceIn(0, 99)
         killGoal = sp.getInt("killGoalN", 0).coerceIn(0, 9999)
+        autoPickup = sp.getBoolean("autoPickup", false)
         extras.clear()
         extras.addAll((sp.getString("extras", "") ?: "").split(",").filter { it in EXTRA })
         layout.clear()
@@ -98,6 +102,7 @@ object GameSettings {
             .putFloat("btnScale", btnScale).putFloat("btnOpacity", btnOpacity)
             .putString("layout", sb.toString())
             .putString("extras", extras.joinToString(","))
+            .putBoolean("autoPickup", autoPickup)
             .putString("serverUrl", serverUrl).putString("roomCode", roomCode).putInt("onlineMode", onlineMode).putInt("gameMode", gameMode).putInt("botCount", botCount).putInt("reviveN", revive).putInt("killGoalN", killGoal)
             .apply()
     }

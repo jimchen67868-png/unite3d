@@ -170,6 +170,11 @@ class SettingsView(ctx: Context) : View(ctx) {
             else -> {
                 slider("Button size", 0.6f, 1.6f, { GameSettings.btnScale }, { GameSettings.btnScale = it })
                 slider("Button opacity", 0.2f, 1f, { GameSettings.btnOpacity }, { GameSettings.btnOpacity = it })
+                button("AUTO PICKUP: " + if (GameSettings.autoPickup) "ON" else "OFF") {
+                    GameSettings.autoPickup = !GameSettings.autoPickup
+                    GameSettings.save(context)
+                    invalidate()
+                }
                 for (b in GameSettings.EXTRA) {
                     val on = b in GameSettings.extras
                     button((if (on) "REMOVE SECOND " else "ADD SECOND ") + b.uppercase() + " BUTTON") {

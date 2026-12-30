@@ -578,6 +578,7 @@ class ScriptEngine(private val scene: Scene, private val log: (String) -> Unit) 
 
     private fun updateInput() {
         input.set("touching", LuaValue.valueOf(touching))
+        input.set("autoPickup", LuaValue.valueOf(GameSettings.autoPickup))
         input.set("x", touchX.toDouble())
         input.set("y", touchY.toDouble())
         val g = 9.81f
