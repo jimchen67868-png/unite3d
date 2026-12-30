@@ -3273,7 +3273,7 @@ function hasRoom(kind, key, lvl)
   if kind == "pain" then return painkillers < MAXPAIN end
   if kind == "helmet" or kind == "vest" or kind == "boots" then
     local a = arm[kind]
-    return lvl > a.lvl or (lvl == a.lvl and ARMORDEF[kind] ~= nil and a.dur < ARMORDEF[kind].dur[lvl])
+    return lvl > a.lvl or a.dur <= 0      -- yellow only for a better one; lower or the same level is grey
   end
   return true
 end
@@ -3342,6 +3342,13 @@ function crateLines(box)
   return table.concat(t, "\n")
 end
 
+-- a tap on a grey helmet or vest of your own level still changes a damaged one for the new one
+function canRepair(box, key)
+  if key ~= "helmet" and key ~= "vest" and key ~= "boots" then return false end
+  local a = arm[key]
+  return (box[key] or 0) == a.lvl and a.lvl > 0 and a.dur < ARMORDEF[key].dur[a.lvl]
+end
+
 function takeLoot(box, key)
   if string.sub(key, 1, 1) == "@" then
     local it = (self.mapItems or {})[string.sub(key, 2)]
@@ -3361,7 +3368,7 @@ function takeLoot(box, key)
     return
   end
   if box.far then      -- a crate the host keeps: ask for this one thing
-    if key == "weapon" or crateRoom(box, key) then
+    if key == "weapon" or crateRoom(box, key) or canRepair(box, key) then
       net.sendR("CK," .. box.cid .. "," .. key)
     else
       log("No room for that")
@@ -3369,7 +3376,7 @@ function takeLoot(box, key)
     return
   end
   -- full: it stays in the crate (a gun is switched instead)
-  if key ~= "weapon" and not crateRoom(box, key) then
+  if key ~= "weapon" and not crateRoom(box, key) and not canRepair(box, key) then
     log("No room for that")
     return
   end
