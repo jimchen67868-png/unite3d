@@ -65,6 +65,7 @@ function update(dt)
     manualOpen = want < 0.5
     manualT = 25
     if manualOpen then want = 1 else want = 0 end
+    self.netState = want
     playSound("door", 0.6, 0.95 + math.random() * 0.1)
     checkT = 0.3
     -- the other players in a multiplayer game see the door open or close too
@@ -77,13 +78,17 @@ function update(dt)
     manual = true
     manualOpen = st == 1
     manualT = 25
+    if want ~= st then playSound("door", 0.6, 0.95 + math.random() * 0.1) end
     want = st
-    playSound("door", 0.6, 0.95 + math.random() * 0.1)
+    self.netState = st
     checkT = 0.3
   end
   if manual then
     manualT = manualT - dt
-    if manualT <= 0 then manual = false end
+    if manualT <= 0 then
+      manual = false
+      self.netState = nil
+    end
   end
   checkT = checkT - dt
   if checkT <= 0 then
@@ -1081,8 +1086,10 @@ function placeDrop(kind, key, amt, sx, sy, sz, r, g, b, dur)
   drops[#drops + 1] = { o = o, kind = kind, key = key, mag = amt, amt = amt, t = 0, armed = false, y = gy + 0.14, uid = uid, dur = dur }
   if mpOn then
     -- the others see the thing on the ground too
-    net.sendR("I," .. uid .. "," .. kind .. "," .. tostring(key or "-") .. "," .. amt .. "," .. mpr2(sx) .. "," .. mpr2(sy) .. "," .. mpr2(sz) .. "," ..
-      mpr2(r) .. "," .. mpr2(g) .. "," .. mpr2(b) .. "," .. mpr2(x) .. "," .. mpr2(gy + 0.14) .. "," .. mpr2(z) .. "," .. mpr2(math.deg(yaw)) .. "," .. mpr2(dur or 0))
+    local msg = "I," .. uid .. "," .. kind .. "," .. tostring(key or "-") .. "," .. amt .. "," .. mpr2(sx) .. "," .. mpr2(sy) .. "," .. mpr2(sz) .. "," ..
+      mpr2(r) .. "," .. mpr2(g) .. "," .. mpr2(b) .. "," .. mpr2(x) .. "," .. mpr2(gy + 0.14) .. "," .. mpr2(z) .. "," .. mpr2(math.deg(yaw)) .. "," .. mpr2(dur or 0)
+    drops[#drops].msg = msg
+    net.sendR(msg)
   end
   if #drops > 30 then
     destroy(drops[1].o)
@@ -1829,7 +1836,7 @@ end
 
 -- a shot of another player: the sound from where he stands (in the right ear), the flash and a tracer
 mpErrShown = false
-MPVER = 12      -- the version of the multiplayer messages: both phones must have the same (load the sample game again on both)
+MPVER = 13      -- the version of the multiplayer messages: both phones must have the same (load the sample game again on both)
 
 -- calls a function of the multiplayer code and shows the first error in the log (so that I can see what went wrong)
 function mpSafe(fn, a, b, c, d)
@@ -1927,7 +1934,7 @@ end
 -- something another player puts on the ground: the same thing lies here (you can take it too)
 function remoteDrop(f)
   local uid = tonumber(f[1])
-  if uid == nil then return end
+  if uid == nil or takenIds[uid] then return end
   for i = 1, #drops do
     if drops[i].uid == uid then return end
   end
@@ -1952,6 +1959,7 @@ function remoteDrop(f)
   local dur = tonumber(f[15])
   if dur == 0 then dur = nil end
   drops[#drops + 1] = { o = o, kind = kind, key = key, mag = amt, amt = amt, t = 0, armed = false, y = y, uid = uid, dur = dur }
+  drops[#drops].msg = "I," .. table.concat(f, ",")
   if #drops > 30 then
     destroy(drops[1].o)
     table.remove(drops, 1)
@@ -1962,6 +1970,7 @@ end
 function remoteTaken(f)
   local uid = tonumber(f[1])
   if uid == nil then return end
+  takenIds[uid] = true
   for i = 1, #drops do
     if drops[i].uid == uid then
       destroy(drops[i].o)
@@ -2023,7 +2032,11 @@ function remoteCrate(f)
   local idx = tonumber(f[1])
   local x, y, z = tonumber(f[2]), tonumber(f[3]), tonumber(f[4])
   if idx == nil or x == nil or y == nil or z == nil then return end
-  if mpCrates[idx] ~= nil then destroy(mpCrates[idx].o) end
+  local old = mpCrates[idx]
+  if old ~= nil then
+    if math.abs(old.x - x) < 0.1 and math.abs(old.z - z) < 0.1 then return end      -- I have this one
+    destroy(old.o)
+  end
   local ok, o = pcall(spawn, "cube", x, y + 0.3, z)
   if not ok then return end
   o.sx = 0.9
@@ -2036,6 +2049,57 @@ function remoteCrate(f)
   o.shadow = false
   o.collider = 0
   mpCrates[idx] = { o = o, x = x, y = y, z = z, t = 0, ask = 0 }
+end
+
+-- ===== crates in multiplayer: the host keeps what is in them and gives it out one thing at a time =====
+CRATEKEYS = { "a556", "a9", "g12", "a762", "aRkt", "att", "gren", "med", "pain", "flash", "helmet", "vest", "boots" }
+
+function hostCrate(cid)
+  for _, c in ipairs(self.keptCrates or {}) do
+    if c.cid == cid then return c end
+  end
+  return nil
+end
+
+function sendCrate(rid, cid)
+  local c = hostCrate(cid)
+  if c == nil then return end
+  local t = tostring(c.loot.weapon or "-")
+  for _, k in ipairs(CRATEKEYS) do t = t .. "," .. (c.loot[k] or 0) end
+  net.sendR("CS," .. rid .. "," .. cid .. "," .. t .. "," .. string.gsub(tostring(c.loot.name or ""), ",", " "))
+end
+
+function giveFromCrate(rid, cid, key)
+  local c = hostCrate(cid)
+  if c == nil or key == nil then return end
+  local v = c.loot[key]
+  if v == nil or v == 0 then return end      -- somebody else was first
+  if key == "weapon" then c.loot.weapon = nil else c.loot[key] = 0 end
+  net.sendR("CY," .. rid .. "," .. key .. "," .. tostring(v) .. "," .. cid)
+  sendCrate(rid, cid)
+end
+
+-- on the other phone: what the host says is in the crate
+function showCrate(f)
+  if tonumber(f[1]) ~= net.id then return end
+  local box = { cid = tonumber(f[2]), far = true, name = f[17] or "Enemy" }
+  if f[3] ~= nil and f[3] ~= "-" then box.weapon = f[3] end
+  for i, k in ipairs(CRATEKEYS) do box[k] = tonumber(f[3 + i]) or 0 end
+  if netBox == nil or netBox.cid ~= box.cid then
+    netBox = box
+  else
+    for k, v in pairs(box) do netBox[k] = v end      -- the same table, so a closed window stays closed
+    netBox.weapon = box.weapon
+  end
+  netSeen = time
+end
+
+function gotFromCrate(f)
+  if tonumber(f[1]) ~= net.id then return end
+  local key = f[2]
+  local temp = {}
+  if key == "weapon" then temp.weapon = f[3] else temp[key] = tonumber(f[3]) end
+  takeLoot(temp, key)
 end
 
 function remoteCrateGone(f)
@@ -2057,7 +2121,7 @@ function updateRemoteCrates(dt)
       local dx, dz = self.x - c.x, self.z - c.z
       if dx * dx + dz * dz < 5 and math.abs(self.y - c.y) < 3.5 then
         net.sendR("CL," .. idx)
-        c.ask = 1.5
+        c.ask = 0.4
       end
     end
   end
@@ -2496,8 +2560,13 @@ function mpHandle(m)
     if id == 1 then mpSafe(remoteCrateLoot, f) end
   elseif kind == "CL" then
     -- a player on another phone walks up to a crate of a soldier (the soldiers are run here, on the host)
-    local e = bots[tonumber(f[1]) or 0]
-    if net.isHost and e ~= nil and e.crateOpen then e.lootReq = id end
+    if net.isHost then mpSafe(function(a) sendCrate(id, tonumber(a[1])) end, f) end
+  elseif kind == "CK" then
+    if net.isHost then mpSafe(function(a) giveFromCrate(id, tonumber(a[1]), a[2]) end, f) end
+  elseif kind == "CS" then
+    if id == 1 then mpSafe(showCrate, f) end
+  elseif kind == "CY" then
+    if id == 1 then mpSafe(gotFromCrate, f) end
   elseif kind == "BH" then
     -- a player on another phone hit one of the soldiers (they are run here, on the host)
     local e = bots[tonumber(f[1]) or 0]
@@ -3149,6 +3218,8 @@ end
 -- ===== the crate window, like PUBG: stand near a crate and tap what you want =====
 crateShown = false
 crateClosed = nil
+netBox = nil
+netSeen = 0
 curBox = nil
 nearDrops = {}
 groundBox = { name = "ground" }
@@ -3166,7 +3237,10 @@ function takeDrop(uid)
   for i = #drops, 1, -1 do
     local d = drops[i]
     if tostring(d.uid) == uid and pickDrop(d) then
-      if mpOn and d.uid ~= nil then net.sendR("J," .. d.uid) end
+      if mpOn and d.uid ~= nil then
+        takenIds[d.uid] = true
+        net.sendR("J," .. d.uid)
+      end
       destroy(d.o)
       for k = #drops, 1, -1 do
         if drops[k] == d then table.remove(drops, k) end      -- a dropped gun may have moved the list
@@ -3286,6 +3360,14 @@ function takeLoot(box, key)
     takeDrop(string.sub(key, 2))
     return
   end
+  if box.far then      -- a crate the host keeps: ask for this one thing
+    if key == "weapon" or crateRoom(box, key) then
+      net.sendR("CK," .. box.cid .. "," .. key)
+    else
+      log("No room for that")
+    end
+    return
+  end
   -- full: it stays in the crate (a gun is switched instead)
   if key ~= "weapon" and not crateRoom(box, key) then
     log("No room for that")
@@ -3327,7 +3409,58 @@ function autoTake()
   end
 end
 
+-- the crates left behind: one with nothing in it goes away, a near one is opened
+function keptNear()
+  local list = self.keptCrates or {}
+  local found = nil
+  for i = #list, 1, -1 do
+    local c = list[i]
+    local left = c.loot.weapon ~= nil
+    for _, k in ipairs({ "a556", "a9", "g12", "a762", "aRkt", "att", "gren", "med", "pain", "flash", "helmet", "vest", "boots" }) do
+      if (c.loot[k] or 0) > 0 then left = true end
+    end
+    if not left then
+      destroy(c.obj)
+      if c.cid ~= nil then net.sendR("CG," .. c.cid) end
+      table.remove(list, i)
+    else
+      local dx, dz = self.x - c.x, self.z - c.z
+      if dx * dx + dz * dz < 5 and math.abs(self.y - c.y) < 3.5 then found = c.loot end
+    end
+  end
+  return found
+end
+
+crateTell = 0
+worldTell = 0
+takenIds = {}
+
+-- for players who join late: the host repeats what lies on the ground and which doors were opened or shut
+function tellWorld()
+  if time < worldTell or net == nil or not net.active or not net.isHost then return end
+  worldTell = time + 3
+  for _, d in ipairs(drops) do
+    if d.msg ~= nil then net.sendR(d.msg) end
+  end
+  for i, dd in pairs(doors or {}) do
+    if dd.netState ~= nil then net.sendR("O," .. i .. "," .. dd.netState) end
+  end
+end
+
+-- the host says again where the crates are, so that a player who joins late gets them too
+function tellCrates()
+  if time < crateTell or net == nil or not net.active or not net.isHost then return end
+  crateTell = time + 3
+  for _, c in ipairs(self.keptCrates or {}) do
+    if c.cid ~= nil then
+      net.sendR("CR," .. c.cid .. "," .. mpr2(c.x) .. "," .. mpr2(c.y - 0.3) .. "," .. mpr2(c.z))
+    end
+  end
+end
+
 function updateCrateWindow()
+  tellWorld()
+  tellCrates()
   local box = nil
   if self.crateBox ~= nil and time - (self.crateSeen or 0) <= 0.3 then box = self.crateBox end
   if box == nil and #nearDrops > 0 then box = groundBox end
@@ -3336,6 +3469,8 @@ function updateCrateWindow()
       if time - it.seen < 0.3 then box = groundBox end
     end
   end
+  if box == nil then box = keptNear() end
+  if box == nil and netBox ~= nil and time - netSeen < 1 then box = netBox end
   curBox = box
   if box == nil or self.dead then
     crateClosed = nil
@@ -7531,7 +7666,19 @@ function busy()
   return #nades > 0 or #fx > 0
 end
 
+-- a crate that still has things stays on the ground; the player script looks after it from now on
+function keepCrate(cid)
+  if crate == nil or player == nil or loot == nil then return end
+  local box = {}
+  for k, v in pairs(loot) do box[k] = v end
+  player.keptCrates = player.keptCrates or {}
+  player.keptCrates[#player.keptCrates + 1] = { obj = crate, x = crate.x, y = crate.y, z = crate.z, loot = box, cid = cid }
+  box.cid = cid
+  crate = nil
+end
+
 function removeBody()
+  keepCrate()
   for i = 1, #fx do destroy(fx[i]) end
   fx = {}
   for i = 1, #nades do destroy(nades[i]) end
@@ -7567,7 +7714,9 @@ function dropCrate()
   self.crateOpen = true
   -- the other phones show the crate too (the player script there lets you take it)
   if net ~= nil and net.active and net.isHost then
-    net.sendR("CR," .. (myIdx or 0) .. "," .. r2(crateX) .. "," .. r2(deadG) .. "," .. r2(crateZ))
+    player.crateSeq = (player.crateSeq or 0) + 1
+    net.sendR("CR," .. player.crateSeq .. "," .. r2(crateX) .. "," .. r2(deadG) .. "," .. r2(crateZ))
+    keepCrate(player.crateSeq)
   end
 end
 
@@ -8186,6 +8335,7 @@ TEAMCOL = { { 0.25, 0.55, 1 }, { 1, 0.3, 0.25 } }
 
 -- he comes back: new health, a new weapon and armor (start() rolls them), and a place near where he began
 function reviveMe()
+  keepCrate()
   botUsed = botUsed + 1
   if crate ~= nil then
     crateGone()
