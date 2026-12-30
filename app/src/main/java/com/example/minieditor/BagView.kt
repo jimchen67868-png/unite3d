@@ -64,10 +64,15 @@ class BagView(ctx: Context, private val onTap: (String) -> Unit) : View(ctx) {
     private fun measure() {
         val w = width.toFloat()
         val h = height.toFloat()
-        scale = minOf(w * 0.9f / 150f, h * 0.88f / 168f)
-        ox = (w - 150f * scale) / 2f
-        oy = (h - 168f * scale) / 2f
+        val pw = if (isCrate()) 150f else 260f
+        val ph = if (isCrate()) 168f else 150f
+        scale = minOf(w * 0.94f / pw, h * 0.9f / ph)
+        ox = if (isCrate()) (w - pw * scale) / 2f else w - pw * scale - w * 0.02f
+        oy = (h - ph * scale) / 2f
     }
+
+    /** What can be tapped in the backpack: filled while it is drawn, the small DROP tags first. */
+    private val hits = ArrayList<Pair<String, RectF>>()
 
     private fun hitKey(x: Float, y: Float): String? {
         if (closeR.contains(x, y)) return "close"
@@ -76,19 +81,7 @@ class BagView(ctx: Context, private val onTap: (String) -> Unit) : View(ctx) {
             for ((i, r) in items.withIndex()) if (crateR(i).contains(x, y)) return "k" + r.getOrElse(1) { "" }
             return null
         }
-        for (i in 0 until 3) if (filled[i] && dropR(i).contains(x, y)) return "d" + (i + 1)
-        for (i in 0 until 3) if (weaponR(i).contains(x, y)) return "w" + (i + 1)
-        for (i in 0 until 4) if (ammoDropR(i).contains(x, y)) return "da" + (i + 1)
-        if (gDropR.contains(x, y)) return "dgren"
-        if (mDropR.contains(x, y)) return "dmed"
-        if (fDropR.contains(x, y)) return "dflash"
-        if (pDropR.contains(x, y)) return "dpain"
-        for (i in 0 until 3) if (armHas[i] && armDropR(i).contains(x, y)) return "dr" + (i + 1)
-        if (painR.contains(x, y)) return "pain"
-        if (medR.contains(x, y)) return "med"
-        for (i in 0 until 6) if (attDropR(i).contains(x, y)) return "x" + (i + 1)
-        for (i in 0 until 6) if (attR(i).contains(x, y)) return "t" + (i + 1)
-        return null
+        return hits.firstOrNull { it.second.contains(x, y) }?.first
     }
 
     private fun text(c: Canvas, s: String, x: Float, y: Float, size: Float, color: Int, align: Paint.Align = Paint.Align.LEFT) {
@@ -121,6 +114,7 @@ class BagView(ctx: Context, private val onTap: (String) -> Unit) : View(ctx) {
         rect.set(0f, 0f, 150f, 22f + ((items.size + 1) / 2) * 20f)
         box(c, rect, 0xCC15181C.toInt(), 0xFF3A424C.toInt(), 0.6f)
         text(c, rows[0].getOrElse(1) { "" } + "'s Crate", 6f, 12f, 6f, 0xFFFFFFFF.toInt())
+        closeR.set(136f, 3f, 147f, 14f)
         box(c, closeR, 0xFF2A323B.toInt(), 0xFF566270.toInt(), 0.5f)
         text(c, "X", (closeR.left + closeR.right) / 2f, closeR.bottom - 3f, 6f, 0xFFFFFFFF.toInt(), Paint.Align.CENTER)
         for ((i, r) in items.withIndex()) {
@@ -143,176 +137,104 @@ class BagView(ctx: Context, private val onTap: (String) -> Unit) : View(ctx) {
             c.restore()
             return
         }
-        rect.set(0f, 0f, 150f, 168f)
-        box(c, rect, 0xEE0E1217.toInt(), 0xFF3A424C.toInt(), 0.6f)
-        text(c, "BACKPACK", 6f, 12f, 6.5f, 0xFFFFFFFF.toInt())
+        drawBag(c)
+        c.restore()
+    }
 
-        var used = 0
-        var total = 200
-        for (r in rows) if (r[0] == "C") { used = num(r, 1); total = maxOf(1, num(r, 2)) }
-        // weight bar
-        rect.set(60f, 6.5f, 112f, 10.5f)
-        box(c, rect, 0xFF1E252D.toInt(), 0, 0f)
-        val k = (used.toFloat() / total).coerceIn(0f, 1f)
-        rect.set(60f, 6.5f, 60f + 52f * k, 10.5f)
-        box(c, rect, if (k > 0.85f) 0xFFE05A3A.toInt() else 0xFFF5A623.toInt(), 0, 0f)
-        text(c, "$used / $total", 115f, 10.8f, 4f, 0xFFDDE3EA.toInt())
-        // close button
-        box(c, closeR, 0xFF2A323B.toInt(), 0xFF566270.toInt(), 0.5f)
-        text(c, "X", (closeR.left + closeR.right) / 2f, closeR.bottom - 3f, 6f, 0xFFFFFFFF.toInt(), Paint.Align.CENTER)
+    private fun drop(c: Canvas, key: String, x: Float, y: Float) {
+        val r = RectF(x, y, x + 15f, y + 7f)
+        box(c, r, 0xFF4A2222.toInt(), 0, 0f)
+        text(c, "DROP", r.centerX(), r.bottom - 1.8f, 3.6f, 0xFFFF8A80.toInt(), Paint.Align.CENTER)
+        hits.add(0, key to r)
+    }
 
-        // weapons
-        text(c, "WEAPONS", 6f, 21.5f, 3.6f, 0xFF9AA4B0.toInt())
-        var slot = 0
-        for (r in rows) {
-            if (r[0] != "W" && r[0] != "E") continue
-            if (slot > 2) break
-            val wr = weaponR(slot)
-            if (r[0] == "W") {
-                val active = r.getOrNull(5) == "1"
-                box(c, wr, if (active) 0xFF2A2418.toInt() else 0xFF1E252D.toInt(), if (active) 0xFFF5A623.toInt() else 0xFF3A424C.toInt(), if (active) 1.2f else 0.5f)
-                text(c, "${slot + 1}", wr.left + 3f, wr.top + 6f, 4.2f, 0xFF9AA4B0.toInt())
-                if (active) text(c, "IN HANDS", wr.right - 3f, wr.top + 6f, 3.2f, 0xFFF5A623.toInt(), Paint.Align.RIGHT)
-                text(c, r.getOrElse(1) { "" }, wr.left + 4f, wr.top + 14f, 6f, 0xFFFFFFFF.toInt())
-                text(c, "${num(r, 2)} / ${num(r, 3)}", wr.left + 4f, wr.top + 20.5f, 4.4f, 0xFFDDE3EA.toInt())
-                text(c, r.getOrElse(4) { "" }, wr.right - 3f, wr.top + 12.5f, 3.4f, 0xFF9AA4B0.toInt(), Paint.Align.RIGHT)
-                val dr = dropR(slot)
-                box(c, dr, 0xFF3A1E1E.toInt(), 0xFFD9453A.toInt(), 0.5f)
-                text(c, "DROP", (dr.left + dr.right) / 2f, dr.bottom - 1.6f, 3.6f, 0xFFFF8A80.toInt(), Paint.Align.CENTER)
-            } else {
-                box(c, wr, 0xFF161B21.toInt(), 0xFF2A323B.toInt(), 0.5f)
-                text(c, "EMPTY", (wr.left + wr.right) / 2f, (wr.top + wr.bottom) / 2f + 1.5f, 4.2f, 0xFF566270.toInt(), Paint.Align.CENTER)
-            }
-            slot++
-        }
-        while (slot < 3) {
-            val wr = weaponR(slot)
-            box(c, wr, 0xFF161B21.toInt(), 0xFF2A323B.toInt(), 0.5f)
-            text(c, "EMPTY", (wr.left + wr.right) / 2f, (wr.top + wr.bottom) / 2f + 1.5f, 4.2f, 0xFF566270.toInt(), Paint.Align.CENTER)
-            slot++
-        }
+    /** Like PUBG: what you wear at the left, the guns in the middle, the bag's list at the right. */
+    private fun drawBag(c: Canvas) {
+        hits.clear()
+        val white = 0xFFFFFFFF.toInt()
+        val grey = 0xFF9AA4B0.toInt()
+        val yellow = 0xFFF2B722.toInt()
+        rect.set(0f, 0f, 260f, 150f)
+        box(c, rect, 0xE615181C.toInt(), 0, 0f)
 
-        // ammo
-        text(c, "AMMO", 6f, 53f, 3.6f, 0xFF9AA4B0.toInt())
-        var ai = 0
-        for (r in rows) {
-            if (r[0] != "A" || ai > 3) continue
-            val x = 6f + ai * 34.5f
-            rect.set(x, 56f, x + 32f, 70f)
-            box(c, rect, 0xFF1E252D.toInt(), 0xFF3A424C.toInt(), 0.5f)
-            val col = (0xFF000000.toInt()) or (r.getOrElse(4) { "888888" }.toLongOrNull(16)?.toInt() ?: 0x888888)
-            rect.set(x, 56f, x + 2.6f, 70f)
-            box(c, rect, col, 0, 0f)
-            text(c, r.getOrElse(1) { "" }, x + 5f, 62f, 4.4f, 0xFFFFFFFF.toInt())
-            text(c, "${num(r, 2)}", x + 5f, 68.2f, 5.6f, col)
-            text(c, "/${num(r, 3)}", x + 30f, 68.2f, 3f, 0xFF7A8592.toInt(), Paint.Align.RIGHT)
-            val ad = ammoDropR(ai)
-            box(c, ad, 0xFF3A1E1E.toInt(), 0xFFD9453A.toInt(), 0.4f)
-            text(c, "DROP", (ad.left + ad.right) / 2f, ad.bottom - 1.4f, 3.2f, 0xFFFF8A80.toInt(), Paint.Align.CENTER)
-            ai++
-        }
-
-        // items
-        text(c, "ITEMS", 6f, 76f, 3.6f, 0xFF9AA4B0.toInt())
-        var gn = 0; var gm = 5; var mn = 0; var mm = 4
-        for (r in rows) {
-            if (r[0] == "G") { gn = num(r, 1); gm = num(r, 2) }
-            if (r[0] == "M") { mn = num(r, 1); mm = num(r, 2) }
-        }
-        box(c, grenR, 0xFF1E252D.toInt(), 0xFF3A424C.toInt(), 0.5f)
-        p.style = Paint.Style.FILL
-        p.color = 0xFF4E7A33.toInt()
-        c.drawCircle(grenR.left + 8f, (grenR.top + grenR.bottom) / 2f, 4.5f, p)
-        text(c, "GRENADES", grenR.left + 16f, grenR.top + 7f, 4.4f, 0xFFFFFFFF.toInt())
-        text(c, "$gn / $gm", grenR.left + 16f, grenR.top + 13.5f, 5f, 0xFFDDE3EA.toInt())
-        box(c, gDropR, 0xFF3A1E1E.toInt(), 0xFFD9453A.toInt(), 0.4f)
-        text(c, "DROP", (gDropR.left + gDropR.right) / 2f, gDropR.bottom - 1.5f, 3.4f, 0xFFFF8A80.toInt(), Paint.Align.CENTER)
-        val medOn = mn > 0
-        box(c, medR, 0xFF1E252D.toInt(), if (medOn) 0xFFD9453A.toInt() else 0xFF3A424C.toInt(), if (medOn) 0.9f else 0.5f)
-        p.style = Paint.Style.FILL
-        p.color = 0xFFE23B3B.toInt()
-        val my = (medR.top + medR.bottom) / 2f
-        c.drawRect(medR.left + 3.5f, my - 1.3f, medR.left + 12.5f, my + 1.3f, p)
-        c.drawRect(medR.left + 6.7f, my - 4.5f, medR.left + 9.3f, my + 4.5f, p)
-        text(c, "MEDKITS", medR.left + 16f, medR.top + 7f, 4.4f, 0xFFFFFFFF.toInt())
-        text(c, "$mn / $mm", medR.left + 16f, medR.top + 13.5f, 5f, 0xFFDDE3EA.toInt())
-        if (medOn) text(c, "TAP TO USE", medR.right - 3f, medR.top + 13.5f, 3.4f, 0xFFD9453A.toInt(), Paint.Align.RIGHT)
-        box(c, mDropR, 0xFF3A1E1E.toInt(), 0xFFD9453A.toInt(), 0.4f)
-        text(c, "DROP", (mDropR.left + mDropR.right) / 2f, mDropR.bottom - 1.5f, 3.4f, 0xFFFF8A80.toInt(), Paint.Align.CENTER)
-        // flash grenades (F|count|max) and painkillers (P|count|max|boost|1 = taking one now)
-        var fn = 0; var fm = 5; var pn = 0; var pm = 4; var pb = 0; var pu = false
-        for (r in rows) {
-            if (r[0] == "F") { fn = num(r, 1); fm = num(r, 2) }
-            if (r[0] == "P") { pn = num(r, 1); pm = num(r, 2); pb = num(r, 3); pu = r.getOrNull(4) == "1" }
-        }
-        box(c, flashR, 0xFF1E252D.toInt(), 0xFF3A424C.toInt(), 0.5f)
-        p.style = Paint.Style.FILL
-        p.color = 0xFFF2EBB0.toInt()
-        c.drawCircle(flashR.left + 8f, (flashR.top + flashR.bottom) / 2f, 4.5f, p)
-        text(c, "FLASH", flashR.left + 16f, flashR.top + 7f, 4.4f, 0xFFFFFFFF.toInt())
-        text(c, "$fn / $fm", flashR.left + 16f, flashR.top + 13.5f, 5f, 0xFFDDE3EA.toInt())
-        box(c, fDropR, 0xFF3A1E1E.toInt(), 0xFFD9453A.toInt(), 0.4f)
-        text(c, "DROP", (fDropR.left + fDropR.right) / 2f, fDropR.bottom - 1.5f, 3.4f, 0xFFFF8A80.toInt(), Paint.Align.CENTER)
-        val painOn = pn > 0
-        box(c, painR, 0xFF1E252D.toInt(), if (pu) 0xFFF5A623.toInt() else if (painOn) 0xFF3DA5F5.toInt() else 0xFF3A424C.toInt(), if (painOn || pu) 0.9f else 0.5f)
-        p.style = Paint.Style.FILL
-        p.color = 0xFF3DA5F5.toInt()
-        val py = (painR.top + painR.bottom) / 2f
-        c.drawRoundRect(painR.left + 3.5f, py - 2.2f, painR.left + 12.5f, py + 2.2f, 2.2f, 2.2f, p)
-        text(c, if (pu) "TAKING..." else "PAINKILLERS", painR.left + 16f, painR.top + 7f, 4.4f, 0xFFFFFFFF.toInt())
-        text(c, "$pn / $pm   BOOST $pb", painR.left + 16f, painR.top + 13.5f, 4.2f, 0xFFDDE3EA.toInt())
-        box(c, pDropR, 0xFF3A1E1E.toInt(), 0xFFD9453A.toInt(), 0.4f)
-        text(c, "DROP", (pDropR.left + pDropR.right) / 2f, pDropR.bottom - 1.5f, 3.4f, 0xFFFF8A80.toInt(), Paint.Align.CENTER)
-        // the armor: R|kind|level|durability|full durability (level 0 = none)
-        text(c, "ARMOR (tap DROP to take it off)", 6f, 121.5f, 3.6f, 0xFF9AA4B0.toInt())
-        val lvCol = intArrayOf(0xFF9FB09A.toInt(), 0xFF4A90F2.toInt(), 0xFFB06BFF.toInt())
+        // helmet, vest, boots
         var ri = 0
         for (r in rows) {
             if (r[0] != "R" || ri > 2) continue
-            val ar = armR(ri)
+            val b = RectF(3f, 14f + ri * 34f, 33f, 45f + ri * 34f)
             val lvl = num(r, 2)
-            val dur = num(r, 3)
-            val mx = maxOf(1, num(r, 4))
-            val worn = lvl in 1..3 && dur > 0
-            val col = if (worn) lvCol[lvl - 1] else 0xFF3A424C.toInt()
-            box(c, ar, 0xFF1E252D.toInt(), col, if (worn) 1f else 0.5f)
-            text(c, r.getOrElse(1) { "" }.uppercase(), ar.left + 3f, ar.top + 5.2f, 4f, 0xFFFFFFFF.toInt())
-            text(c, if (worn) "L$lvl   $dur / $mx" else if (lvl in 1..3) "BROKEN" else "NONE", ar.left + 3f, ar.top + 10.2f, 3.6f, if (worn) col else 0xFF6A7580.toInt())
+            val worn = lvl in 1..3 && num(r, 3) > 0
+            box(c, b, 0xFF20252B.toInt(), 0xFF3A424C.toInt(), 0.5f)
+            text(c, r.getOrElse(1) { "" }.uppercase(), b.left + 2f, b.top + 6f, 4f, if (worn) white else grey)
             if (worn) {
-                rect.set(ar.left + 3f, ar.bottom - 3.2f, ar.right - 3f, ar.bottom - 1.4f)
-                box(c, rect, 0xFF161B21.toInt(), 0, 0f)
-                val k2 = (dur.toFloat() / mx).coerceIn(0f, 1f)
-                rect.set(ar.left + 3f, ar.bottom - 3.2f, ar.left + 3f + (ar.width() - 6f) * k2, ar.bottom - 1.4f)
-                box(c, rect, if (k2 > 0.5f) 0xFF5DBB63.toInt() else if (k2 > 0.25f) 0xFFF5A623.toInt() else 0xFFE05A3A.toInt(), 0, 0f)
-                val dr = armDropR(ri)
-                box(c, dr, 0xFF3A1E1E.toInt(), 0xFFD9453A.toInt(), 0.4f)
-                text(c, "DROP", (dr.left + dr.right) / 2f, dr.bottom - 1.3f, 3.2f, 0xFFFF8A80.toInt(), Paint.Align.CENTER)
+                text(c, "lv $lvl", b.left + 2f, b.top + 13f, 5f, yellow)
+                val k = (num(r, 3).toFloat() / maxOf(1, num(r, 4))).coerceIn(0f, 1f)
+                rect.set(b.left + 2f, b.top + 16f, b.left + 2f + 26f * k, b.top + 18f)
+                box(c, rect, white, 0, 0f)
+                drop(c, "dr" + (ri + 1), b.left + 7f, b.bottom - 9f)
             }
             ri++
         }
-        // the gun attachments: T|kind|short name|1 = on the gun in your hands|how many in the bag|1 = it fits this gun|colour
-        text(c, "ATTACHMENTS (gun in hands)", 6f, 146f, 3.6f, 0xFF9AA4B0.toInt())
-        var ti = 0
+
+        // the three guns
+        var slot = 0
         for (r in rows) {
-            if (r[0] != "T" || ti > 5) continue
-            val ar = attR(ti)
-            val on = r.getOrNull(2) == "1"
-            val have = num(r, 3)
-            val fits = r.getOrNull(4) == "1"
-            val col = (0xFF000000.toInt()) or (r.getOrElse(5) { "888888" }.toLongOrNull(16)?.toInt() ?: 0x888888)
-            val usable = on || (have > 0 && fits)
-            box(c, ar, if (on) 0xFF2A2418.toInt() else 0xFF1E252D.toInt(), if (on) 0xFFF5A623.toInt() else if (usable) 0xFF8A96A3.toInt() else 0xFF3A424C.toInt(), if (on) 1f else 0.5f)
-            rect.set(ar.left, ar.top, ar.left + 2.2f, ar.bottom)
-            box(c, rect, col, 0, 0f)
-            text(c, r.getOrElse(1) { "" }, ar.left + 4f, ar.top + 4.6f, 3.8f, if (usable) 0xFFFFFFFF.toInt() else 0xFF6A7580.toInt())
-            val st = if (on) "ON" else if (have > 0) "x$have" else "-"
-            text(c, st, ar.left + 4f, ar.top + 9.2f, 3.6f, if (on) 0xFFF5A623.toInt() else 0xFFDDE3EA.toInt())
-            val dr = attDropR(ti)
-            box(c, dr, 0xFF3A1E1E.toInt(), 0xFFD9453A.toInt(), 0.4f)
-            text(c, "DROP", (dr.left + dr.right) / 2f, dr.bottom - 1.3f, 3.2f, 0xFFFF8A80.toInt(), Paint.Align.CENTER)
-            ti++
+            if ((r[0] != "W" && r[0] != "E") || slot > 2) continue
+            val b = RectF(37f, 3f + slot * 49f, 150f, 50f + slot * 49f)
+            val active = r[0] == "W" && r.getOrNull(5) == "1"
+            box(c, b, 0xFF20252B.toInt(), if (active) yellow else 0xFF3A424C.toInt(), if (active) 1f else 0.5f)
+            if (r[0] == "W") {
+                text(c, r.getOrElse(1) { "" }, b.left + 4f, b.top + 9f, 6.5f, white)
+                text(c, r.getOrElse(4) { "" } + "  " + num(r, 2) + "/" + num(r, 3), b.right - 4f, b.top + 9f, 5f, grey, Paint.Align.RIGHT)
+                // a simple gun picture: barrel, body, grip and magazine
+                p.style = Paint.Style.FILL
+                p.color = if (active) white else grey
+                val x = b.left + 25f
+                val y = b.top + 20f
+                c.drawRect(x, y, x + 45f, y + 7f, p)
+                c.drawRect(x + 45f, y + 2f, x + 66f, y + 4.5f, p)
+                c.drawRect(x - 15f, y + 1f, x, y + 5f, p)
+                c.drawRect(x + 8f, y + 7f, x + 13f, y + 17f, p)
+                c.drawRect(x + 27f, y + 7f, x + 34f, y + 19f, p)
+                if (active) text(c, "Equipped", b.left + 4f, b.bottom - 4f, 4.5f, yellow)
+                drop(c, "d" + (slot + 1), b.right - 19f, b.bottom - 10f)
+                hits.add("w" + (slot + 1) to b)
+            } else text(c, "EMPTY", b.centerX(), b.centerY() + 2f, 5f, grey, Paint.Align.CENTER)
+            slot++
         }
-        c.restore()
+
+        // the list: [name, count, tap key, drop key]
+        val items = ArrayList<Array<String>>()
+        var ai = 0
+        var ti = 0
+        var used = 0
+        var total = 200
+        for (r in rows) when (r[0]) {
+            "A" -> { ai++; if (num(r, 2) > 0) items.add(arrayOf(r.getOrElse(1) { "" }, "" + num(r, 2), "", "da$ai")) }
+            "G" -> if (num(r, 1) > 0) items.add(arrayOf("Frag Grenade", "" + num(r, 1), "", "dgren"))
+            "F" -> if (num(r, 1) > 0) items.add(arrayOf("Flash Grenade", "" + num(r, 1), "", "dflash"))
+            "M" -> if (num(r, 1) > 0) items.add(arrayOf("Medkit", "" + num(r, 1), "med", "dmed"))
+            "P" -> if (num(r, 1) > 0) items.add(arrayOf("Painkiller", "" + num(r, 1), "pain", "dpain"))
+            "T" -> {
+                ti++
+                val on = r.getOrNull(2) == "1"
+                if (on || num(r, 3) > 0) items.add(arrayOf(r.getOrElse(1) { "" }, if (on) "ON" else "" + num(r, 3), "t$ti", "x$ti"))
+            }
+            "C" -> { used = num(r, 1); total = num(r, 2) }
+        }
+        text(c, "Backpack $used/$total", 154f, 10f, 6f, white)
+        box(c, closeR.apply { set(246f, 2f, 257f, 13f) }, 0xFF2A323B.toInt(), 0, 0f)
+        text(c, "X", closeR.centerX(), closeR.bottom - 3f, 6f, white, Paint.Align.CENTER)
+        for ((i, it) in items.take(14).withIndex()) {
+            val x = 154f + (i % 2) * 52f
+            val y = 16f + (i / 2) * 19f
+            val b = RectF(x, y, x + 51f, y + 18f)
+            box(c, b, 0xFFD6D9DC.toInt(), 0, 0f)
+            text(c, it[0], x + 2f, y + 7f, 4.6f, 0xFF111111.toInt())
+            text(c, it[1], x + 2f, y + 15.5f, 6f, 0xFF111111.toInt())
+            drop(c, it[3], b.right - 17f, b.bottom - 9f)
+            if (it[2].isNotEmpty()) hits.add(it[2] to b)
+        }
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
@@ -321,7 +243,7 @@ class BagView(ctx: Context, private val onTap: (String) -> Unit) : View(ctx) {
         val ly = (e.y - oy) / scale
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                if (lx < 0f || ly < 0f || lx > 150f || ly > 168f) return false   // outside the panel: the game gets the touch
+                if (lx < 0f || ly < 0f || lx > (if (isCrate()) 150f else 260f) || ly > (if (isCrate()) 168f else 150f)) return false   // outside the panel: the game gets the touch
                 downKey = hitKey(lx, ly)
                 return true
             }
