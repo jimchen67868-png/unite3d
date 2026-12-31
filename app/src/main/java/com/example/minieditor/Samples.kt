@@ -3173,7 +3173,13 @@ function bagLines()
     if k ~= nil then
       local a = 0
       if i == cur then a = 1 end
-      t[#t + 1] = "W|" .. WEAPONS[k].name .. "|" .. (mags[k] or 0) .. "|" .. WEAPONS[k].mag .. "|" .. AMMONAMES[WEAPONS[k].ammo] .. "|" .. a
+      -- also: the gun's key, the attachments on it, and the ones that fit it
+      local on, fit = "", ""
+      for n = 1, 6 do
+        if attOn(k, n) then on = on .. n end
+        if attOk(k, n) then fit = fit .. n end
+      end
+      t[#t + 1] = "W|" .. WEAPONS[k].name .. "|" .. (mags[k] or 0) .. "|" .. WEAPONS[k].mag .. "|" .. AMMONAMES[WEAPONS[k].ammo] .. "|" .. a .. "|" .. k .. "|" .. on .. "|" .. fit
       used = used + 8
     else
       t[#t + 1] = "E"
@@ -3505,7 +3511,29 @@ function setBag(on)
   end
 end
 
+-- the backpack: an attachment was dragged onto gun number n, or taken off it
+function gunAtt(tap)
+  local n, k = tonumber(string.sub(tap, 2, 2)), tonumber(string.sub(tap, 3, 3))
+  local key = slots[n or 0]
+  if key == nil or k == nil then return end
+  if string.sub(tap, 1, 1) == "h" then
+    if attOn(key, k) then unequipAtt(key, k) end
+  elseif not attOn(key, k) then
+    if stashTotal(k) <= 0 then log("Take the " .. ATTNAMES[k] .. " off the other gun first") return end
+    if not attOk(key, k) then log("The " .. ATTNAMES[k] .. " does not fit the " .. WEAPONS[key].name) return end
+    if attOff[k] > 0 then attOff[k] = attOff[k] - 1 else attStash[k] = attStash[k] - 1 end
+    attachTo(key, k, false, true)
+  end
+  syncAmmo()
+end
+
 function bagTapped(k)
+  local c = string.sub(k, 1, 1)
+  if c == "g" or c == "h" then
+    gunAtt(k)
+    camera.bagText = bagLines()
+    return
+  end
   if k == "close" then
     setBag(false)
   elseif k == "med" then

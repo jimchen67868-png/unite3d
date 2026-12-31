@@ -83,13 +83,17 @@ class BagView(ctx: Context, private val onTap: (String) -> Unit) : View(ctx) {
     private var downY = 0f
     private var dragX = 0f
     private var dragY = 0f
-    private var activeGun: RectF? = null
+    private val guns = ArrayList<Pair<Int, RectF>>()
 
     /** What happens when the dragged thing is let go at (x, y); null = nothing, it goes back. */
     private fun dragResult(d: Drag, x: Float, y: Float): String? {
         val outside = x < 0f || y < 0f || x > 260f || y > 150f
         return when (d.kind) {
-            0 -> if (d.useKey.startsWith("t") && activeGun?.contains(x, y) == true) d.useKey else if (outside || x < 150f) d.dropKey else null
+            0 -> {
+                val gun = guns.firstOrNull { it.second.contains(x, y) }
+                if (d.useKey.startsWith("t") && gun != null) "g" + gun.first + d.useKey.substring(1) else if (outside || x < 150f) d.dropKey else null
+            }
+            3 -> if (outside || x > 152f || x < 35f) d.dropKey else null
             1 -> if (outside || x < 35f) d.dropKey else null
             else -> if (outside || x > 152f) d.dropKey else null
         }
@@ -175,7 +179,7 @@ class BagView(ctx: Context, private val onTap: (String) -> Unit) : View(ctx) {
             val b = RectF(dragX - 28f, dragY - 10f, dragX + 28f, dragY + 8f)
             box(c, b, if (goes == null) 0xCCD6D9DC.toInt() else if (goes == d.dropKey) 0xEEFF8A80.toInt() else 0xEEF2B722.toInt(), 0, 0f)
             text(c, d.label, b.centerX(), b.top + 7f, 4.6f, 0xFF111111.toInt(), Paint.Align.CENTER)
-            val hint = if (goes == null) "" else if (goes == d.dropKey) "let go: DROP" else "let go: PUT ON GUN"
+            val hint = if (goes == null) "" else if (goes.startsWith("h")) "let go: TAKE OFF" else if (goes == d.dropKey) "let go: DROP" else "let go: PUT ON GUN"
             text(c, hint, b.centerX(), b.top + 14.5f, 4.4f, 0xFF111111.toInt(), Paint.Align.CENTER)
         }
         c.restore()
@@ -192,7 +196,7 @@ class BagView(ctx: Context, private val onTap: (String) -> Unit) : View(ctx) {
     private fun drawBag(c: Canvas) {
         hits.clear()
         drags.clear()
-        activeGun = null
+        guns.clear()
         val white = 0xFFFFFFFF.toInt()
         val grey = 0xFF9AA4B0.toInt()
         val yellow = 0xFFF2B722.toInt()
@@ -229,21 +233,37 @@ class BagView(ctx: Context, private val onTap: (String) -> Unit) : View(ctx) {
             if (r[0] == "W") {
                 text(c, r.getOrElse(1) { "" }, b.left + 4f, b.top + 9f, 6.5f, white)
                 text(c, r.getOrElse(4) { "" } + "  " + num(r, 2) + "/" + num(r, 3), b.right - 4f, b.top + 9f, 5f, grey, Paint.Align.RIGHT)
-                // a simple gun picture: barrel, body, grip and magazine
+                // the gun itself
                 p.style = Paint.Style.FILL
                 p.color = if (active) white else grey
-                val x = b.left + 25f
-                val y = b.top + 20f
-                c.drawRect(x, y, x + 45f, y + 7f, p)
-                c.drawRect(x + 45f, y + 2f, x + 66f, y + 4.5f, p)
-                c.drawRect(x - 15f, y + 1f, x, y + 5f, p)
-                c.drawRect(x + 8f, y + 7f, x + 13f, y + 17f, p)
-                c.drawRect(x + 27f, y + 7f, x + 34f, y + 19f, p)
-                if (active) text(c, "Equipped", b.left + 4f, b.bottom - 4f, 4.5f, yellow)
+                for (a in GUN_SHAPES[r.getOrElse(6) { "" }].orEmpty()) {
+                    val shape = android.graphics.Path()
+                    shape.moveTo(b.left + 24f + a[0] * 0.66f, b.top + 13f + a[1] * 0.66f)
+                    for (n in 2 until a.size step 2) shape.lineTo(b.left + 24f + a[n] * 0.66f, b.top + 13f + a[n + 1] * 0.66f)
+                    shape.close()
+                    c.drawPath(shape, p)
+                }
+                // its places for attachments: muzzle, grip, magazine, scope
+                val on = r.getOrElse(7) { "" }
+                val fit = r.getOrElse(8) { "" }
+                val places = listOf("Muzzle" to "4", "Grip" to "6", "Mag" to "5", "Scope" to "123")
+                for ((j, place) in places.withIndex()) {
+                    if (fit.none { it in place.second }) continue
+                    val a = RectF(b.left + 3f + j * 22f, b.bottom - 12f, b.left + 24f + j * 22f, b.bottom - 2f)
+                    val k = on.firstOrNull { it in place.second }
+                    box(c, a, if (k != null) 0xFF5A4A18.toInt() else 0xFF15181C.toInt(), 0xFF566270.toInt(), 0.4f)
+                    val word = if (k == null) place.first else listOf("DOT", "2X", "4X", "SUPP", "MAG+", "GRIP")[k - '1']
+                    text(c, word, a.centerX(), a.bottom - 3f, 4f, if (k != null) white else grey, Paint.Align.CENTER)
+                    if (k != null) {
+                        val key = "h" + (slot + 1) + k
+                        hits.add(0, key to a)
+                        drags.add(0, Drag(a, key, "", word, 3))
+                    }
+                }
+                guns.add(slot + 1 to b)
                 drop(c, "d" + (slot + 1), b.right - 19f, b.bottom - 10f)
                 hits.add("w" + (slot + 1) to b)
                 drags.add(Drag(b, "d" + (slot + 1), "", r.getOrElse(1) { "" }, 1))
-                if (active) activeGun = b
             } else text(c, "EMPTY", b.centerX(), b.centerY() + 2f, 5f, grey, Paint.Align.CENTER)
             slot++
         }
