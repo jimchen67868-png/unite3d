@@ -142,6 +142,7 @@ end
 -- Joystick = move, drag the screen = look, hold FIRE = shoot, RELOAD, JUMP, VIEW = 1st / 3rd person.
 local NBOTS = 8
 STAIRS = {}
+HOUSES = {}
 TREES = {}
 -- ===== weapons: every gun has its own numbers =====
 WEAPONS = {
@@ -464,6 +465,8 @@ end
 -- how often you may still come back after dying: the number of the game menu (read now, not at the start of the scripts) minus the times you came back
 -- the numbers on the screen, like PUBG: the life bar, the bag, who is left and your kills (the app draws them from game.hud)
 function publishHud()
+  self.houses = HOUSES      -- the soldiers read these to find doors and stairs
+  self.stairs = STAIRS
   if game == nil then return end
   if cfgv("hud", true) == false then
     game.hud = nil
@@ -7344,6 +7347,107 @@ swimSndT = 0
 
 -- the footstep of this soldier, like in PUBG: it depends on the ground, gets quieter with the distance, comes from the right side,
 -- and from another floor it sounds dull (only the low part)
+-- ===== soldiers know the houses: the front door, and the stairs (west wall from the ground floor, then east, and so on) =====
+function houseOf(x, y, z)
+  for _, h in ipairs(player.houses or {}) do
+    if math.abs(x - h.x) < h.w / 2 and math.abs(z - h.z) < h.d / 2 and y > h.y - 0.5 and y < h.y + h.n * h.h + 1 then return h end
+  end
+  return nil
+end
+
+function levelOf(h, y)
+  return (y - 0.9 - h.y) / h.h      -- 0 = ground floor, 1 = first floor; between: on the stairs
+end
+
+-- the next point to walk to on the way to (gx, gy, gz)
+function route(gx, gy, gz)
+  local mine, theirs = houseOf(self.x, self.y, self.z), houseOf(gx, gy, gz)
+  if mine == nil and theirs == nil then return gx, gz end
+  local h = mine or theirs
+  local hd = h.d / 2
+  if mine ~= nil then
+    local f = levelOf(h, self.y)
+    local goalLevel = 0
+    if theirs == mine then goalLevel = math.max(0, math.floor(levelOf(h, gy) + 0.5)) end
+    local k = math.floor(f + 0.5)
+    local onStair = math.abs(f - k) > 0.08
+    if onStair or k ~= goalLevel then
+      local up = goalLevel > f
+      local low = math.floor(f)
+      if not onStair and not up then low = k - 1 end
+      local run = math.min(h.d - 4, h.h * 1.5)
+      local sx, z0, z1 = h.x - h.w / 2 + 1.3, h.z + hd - 1, h.z + hd - 1 - run
+      if low % 2 == 1 then sx, z0, z1 = h.x + h.w / 2 - 1.3, h.z - hd + 1, h.z - hd + 1 + run end
+      local from, to = z0, z1
+      if not up then from, to = z1, z0 end
+      if onStair or (math.abs(self.x - sx) < 0.8 and math.abs(self.z - from) < 1.2) then
+        return sx, to + (to - from) * 0.15
+      end
+      if (from - h.z) * (self.z - h.z) < 0 and math.abs(self.x - sx) > 1.3 and math.abs(self.x - h.x) > 1 then return h.x, h.z end
+      return sx, from
+    end
+  end
+  if mine == theirs then
+    -- same floor: through the doorway of the middle wall
+    if (self.z - h.z) * (gz - h.z) < 0 and math.abs(self.x - h.x) > 1 then
+      local side = 1
+      if self.z < h.z then side = -1 end
+      return h.x, h.z + side * 1.2
+    end
+    return gx, gz
+  end
+  local front = h.z + hd
+  if mine ~= nil then      -- go out by the door
+    if math.abs(self.x - h.x) > 0.8 or self.z < front - 3 then
+      if self.z < h.z and math.abs(self.x - h.x) > 1 then return h.x, h.z - 1.2 end
+      return h.x, front - 2
+    end
+    return h.x, front + 3
+  end
+  if math.abs(self.x - h.x) > 0.8 or self.z > front + 3 then
+    -- come round to the front, not through a wall
+    if self.z < front and math.abs(self.x - h.x) < h.w / 2 + 2 then
+      local side = 1
+      if self.x < h.x then side = -1 end
+      return h.x + side * (h.w / 2 + 2.5), front + 2.5
+    end
+    return h.x, front + 2
+  end
+  return h.x, front - 2.5
+end
+
+-- now and then a wandering soldier visits a house, on any floor
+function pickHouse()
+  local list = player.houses or {}
+  if #list == 0 or math.random() > 0.35 then return nil end
+  local best, bd = nil, 80 * 80
+  for _, h in ipairs(list) do
+    local dx, dz = h.x - self.x, h.z - self.z
+    if dx * dx + dz * dz < bd then best, bd = h, dx * dx + dz * dz end
+  end
+  if best == nil then return nil end
+  return { x = best.x + math.random(-3, 3), y = best.y + math.random(0, best.n - 1) * best.h + 0.9, z = best.z - best.d / 4 }
+end
+
+-- the floor of a stair under a soldier's feet
+function botStair()
+  local feet = self.y - 0.9
+  for _, st in ipairs(player.stairs or {}) do
+    if self.x >= st.x0 and self.x <= st.x1 and self.z >= st.z0 and self.z <= st.z1 then
+      local k
+      if st.dir == 1 then k = (self.z - st.z0) / st.tread else k = (st.z1 - self.z) / st.tread end
+      if not st.smooth then k = math.ceil(k) end
+      k = math.max(0, math.min(st.n, k))
+      local f = st.base + k * st.rise
+      if math.abs(f - feet) < 0.8 and (f > feet - 0.02 or not self.grounded) then
+        self.y = f + 0.9
+        self.vy = 0
+        return
+      end
+    end
+  end
+end
+
 function botStep(sp)
   stepAcc = stepAcc + sp
   if stepAcc < 1.5 then return end
@@ -8943,6 +9047,33 @@ function update(dt)
     self.ry = math.deg(math.atan2(-mx, -mz))
   end
 
+  -- houses: after a foe he cannot see in or out of one, or on a visit
+  if zd <= zr and not blind then
+    local goal = nil
+    local hunting = (not foe.dead) and foeOk and d < 60 and (houseOf(foe.x, foe.y, foe.z) ~= nil or houseOf(self.x, self.y, self.z) ~= nil)
+    if hunting and not lineClear(self.x, self.y + 0.4, self.z, foe.x, foe.y + 0.4, foe.z) then
+      goal = foe
+    elseif not aiming then
+      visitT = (visitT or math.random(5, 20)) - dt
+      if visitT <= 0 then
+        visit = pickHouse()
+        visitT = 30
+      end
+      goal = visit
+    end
+    if goal ~= nil then
+      local px, pz = route(goal.x, goal.y, goal.z)
+      local rx, rz = px - self.x, pz - self.z
+      local rd = math.sqrt(rx * rx + rz * rz)
+      if rd > 0.4 then
+        mx, mz = rx / rd * 0.8, rz / rd * 0.8
+        if not aiming then self.ry = math.deg(math.atan2(-mx, -mz)) end
+      elseif goal == visit then
+        visit = nil
+      end
+    end
+  end
+
   local sp = spd
   if swimming then sp = sp * 0.5 elseif self.inWater then sp = sp * 0.6 end
   self.x = self.x + mx * sp * dt
@@ -8956,6 +9087,7 @@ function update(dt)
     if self.grounded and self.vy < 0 then self.vy = 0 end
     self.vy = self.vy - world.gravity * dt
     self.y = self.y + self.vy * dt
+    if self.vy <= 0.1 then botStair() end
   end
   if self.y < -8 then
     self.x = home.x
@@ -13278,7 +13410,9 @@ end
             break
         }
         human(
-            scene, "Player", px, pg + 1.2f, pz, playerScriptBase.replace("STAIRS = {}", "STAIRS = " + stairLua).replace("TREES = {}", "TREES = {" + treeLua + "}"),
+            scene, "Player", px, pg + 1.2f, pz, playerScriptBase.replace("HOUSES = {}", "HOUSES = {" + houses.joinToString(", ") { h ->
+                "{ x = " + h[0] + ", z = " + h[1] + ", y = " + h[2] + ", w = " + h[5] + ", d = " + h[6] + ", n = " + h[4].toInt() + ", h = " + (h[7] + 0.3f) + " }"
+            } + "}").replace("STAIRS = {}", "STAIRS = " + stairLua).replace("TREES = {}", "TREES = {" + treeLua + "}"),
             floatArrayOf(0.78f, 0.66f, 0.28f), floatArrayOf(0.33f, 0.36f, 0.26f), floatArrayOf(0.14f, 0.1f, 0.08f), true
         )
         // the rifle and arm you see in first person: free objects the script keeps in front of the camera
