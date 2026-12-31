@@ -33,6 +33,7 @@ class HudView(ctx: Context) : View(ctx) {
     private var cur = 0
     private var guns = listOf("", "")
     private var mode = ""
+    private var gunPlaces = ""
     private val shapes get() = GUN_SHAPES
     private var pick = ""
     private var list = ""
@@ -85,6 +86,12 @@ class HudView(ctx: Context) : View(ctx) {
         val nmode = t.get("mode").optjstring("")
         if (nmode != mode) {
             mode = nmode
+            postInvalidateOnAnimation()
+        }
+        // the gun boxes follow their buttons: draw again when one was moved in the settings
+        val places = listOf("Gun1", "Gun2", "GunMode").joinToString { GameSettings.pos(it)?.joinToString() ?: "" }
+        if (places != gunPlaces) {
+            gunPlaces = places
             postInvalidateOnAnimation()
         }
         val nhl = t.get("helmet").optint(0)
@@ -180,13 +187,24 @@ class HudView(ctx: Context) : View(ctx) {
         text.clearShadowLayer()
 
         // the two gun boxes, each with its own gun; the one in your hands has a yellow frame
-        for (i in 0 until 2) drawGun(c, i, width * (if (i == 0) 0.422f else 0.502f), height * 0.79f, width * 0.076f, height * 0.15f, u)
+        for (i in 0 until 2) {
+            // the box goes where the player put the (unseen) button Gun1 or Gun2
+            val at = GameSettings.pos("Gun${i + 1}")
+            val k = at?.getOrNull(2) ?: 1f
+            val cx = width * (at?.let { it[0] / 100f } ?: if (i == 0) 0.46f else 0.54f)
+            val cy = height * (at?.let { it[1] / 100f } ?: 0.865f)
+            drawGun(c, i, cx - width * 0.038f * k, cy - height * 0.075f * k, width * 0.076f * k, height * 0.15f * k, u * k)
+        }
         // the fire mode of the gun in your hands, over the boxes (tap it to change)
         if (mode.isNotEmpty()) {
+            val at = GameSettings.pos("GunMode")
+            val k = at?.getOrNull(2) ?: 1f
+            val cx = width * (at?.let { it[0] / 100f } ?: 0.5f)
+            val cy = height * (at?.let { it[1] / 100f } ?: 0.76f)
             fill.color = 0xAA000000.toInt()
-            rect.set(width * 0.468f, height * 0.735f, width * 0.532f, height * 0.785f)
+            rect.set(cx - width * 0.032f * k, cy - height * 0.025f * k, cx + width * 0.032f * k, cy + height * 0.025f * k)
             c.drawRect(rect, fill)
-            label(c, mode, width * 0.5f, height * 0.773f, 17f * u, 0xFFFFFFFF.toInt())
+            label(c, mode, cx, cy + height * 0.013f * k, 17f * u * k, 0xFFFFFFFF.toInt())
         }
         // the list of the ^ arrow, going up from it
         if (pick.isNotEmpty()) {
