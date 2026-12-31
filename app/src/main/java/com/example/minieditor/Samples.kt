@@ -13353,14 +13353,14 @@ end
         scene.addButton()?.let { it.name = "Settings"; it.x = 95f; it.y = 8f; it.sx = 0.6f }      // opens the settings screen
         scene.addButton()?.let { it.name = "Aim"; it.x = 95f; it.y = 50f; it.sx = 0.9f }
         scene.addButton()?.let { it.name = "Grenade"; it.x = 69f; it.y = 91f; it.sx = 0.7f }
-        scene.addButton()?.let { it.name = "GunMode"; it.x = 50f; it.y = 75f; it.sx = 0.6f }
+        scene.addButton()?.let { it.name = "GunMode"; it.x = 50f; it.y = 73f; it.sx = 0.6f }
         scene.addButton()?.let { it.name = "^G"; it.x = 69f; it.y = 80f; it.sx = 0.45f }
         scene.addButton()?.let { it.name = "^H"; it.x = 31f; it.y = 80f; it.sx = 0.45f }
         scene.addButton()?.let { it.name = "Heal"; it.x = 31f; it.y = 91f; it.sx = 0.7f }
         scene.addButton()?.let { it.name = "Bag"; it.x = 7f; it.y = 88f; it.sx = 0.8f }
         scene.addButton()?.let { it.name = "Run"; it.x = 18f; it.y = 34f; it.sx = 0.9f }
-        scene.addButton()?.let { it.name = "Gun1"; it.x = 46f; it.y = 86f; it.sx = 0.7f }
-        scene.addButton()?.let { it.name = "Gun2"; it.x = 54f; it.y = 86f; it.sx = 0.7f }
+        scene.addButton()?.let { it.name = "Gun1"; it.x = 46f; it.y = 83f; it.sx = 0.6f }
+        scene.addButton()?.let { it.name = "Gun2"; it.x = 54f; it.y = 83f; it.sx = 0.6f }
         scene.addButton()?.let { it.name = "Crouch"; it.x = 85f; it.y = 89f; it.sx = 0.8f }
         scene.addButton()?.let { it.name = "Prone"; it.x = 93f; it.y = 89f; it.sx = 0.8f }
         Rig.apply(scene)

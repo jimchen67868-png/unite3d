@@ -192,15 +192,15 @@ class HudView(ctx: Context) : View(ctx) {
             val at = GameSettings.pos("Gun${i + 1}")
             val k = at?.getOrNull(2) ?: 1f
             val cx = width * (at?.let { it[0] / 100f } ?: if (i == 0) 0.46f else 0.54f)
-            val cy = height * (at?.let { it[1] / 100f } ?: 0.865f)
-            drawGun(c, i, cx - width * 0.038f * k, cy - height * 0.075f * k, width * 0.076f * k, height * 0.15f * k, u * k)
+            val cy = height * (at?.let { it[1] / 100f } ?: 0.83f)
+            drawGun(c, i, cx - width * 0.038f * k, cy - height * 0.05f * k, width * 0.076f * k, height * 0.10f * k, u * k)
         }
         // the fire mode of the gun in your hands, over the boxes (tap it to change)
         if (mode.isNotEmpty()) {
             val at = GameSettings.pos("GunMode")
             val k = at?.getOrNull(2) ?: 1f
             val cx = width * (at?.let { it[0] / 100f } ?: 0.5f)
-            val cy = height * (at?.let { it[1] / 100f } ?: 0.76f)
+            val cy = height * (at?.let { it[1] / 100f } ?: 0.74f)
             fill.color = 0xAA000000.toInt()
             rect.set(cx - width * 0.032f * k, cy - height * 0.025f * k, cx + width * 0.032f * k, cy + height * 0.025f * k)
             c.drawRect(rect, fill)
