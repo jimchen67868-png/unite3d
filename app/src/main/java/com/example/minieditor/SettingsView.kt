@@ -175,15 +175,6 @@ class SettingsView(ctx: Context) : View(ctx) {
                     GameSettings.save(context)
                     invalidate()
                 }
-                for (b in GameSettings.EXTRA) {
-                    val on = b in GameSettings.extras
-                    button((if (on) "REMOVE SECOND " else "ADD SECOND ") + b.uppercase() + " BUTTON") {
-                        if (on) GameSettings.extras.remove(b) else GameSettings.extras.add(b)
-                        onApply()
-                        GameSettings.save(context)
-                        invalidate()
-                    }
-                }
                 button("ADJUST BUTTON POSITIONS") { startLayout() }
                 button("RESET BUTTON POSITIONS") { GameSettings.resetLayout(); onApply(); GameSettings.save(context) }
             }
@@ -391,7 +382,7 @@ class SettingsView(ctx: Context) : View(ctx) {
     private var grabDx = 0f
     private var grabDy = 0f
     private var barDown = -1
-    private val barNames = arrayOf("SIZE -", "SIZE +", "RESET", "DONE")
+    private val barNames = arrayOf("SIZE -", "SIZE +", "RESET", "DONE", "+ COPY")
 
     private fun startLayout() {
         bringToFront()      // buttons made later would sit above this view and take the touches
@@ -414,16 +405,46 @@ class SettingsView(ctx: Context) : View(ctx) {
         invalidate()
     }
 
-    // the bar sits in the middle of the screen, so it never covers a button in a corner
+    // the bar starts at the top of the screen; drag it anywhere to get it out of the way
+    private var barDx = 0f
+    private var barDy = 0f
+    private var barHeld = false
+    private var barMoving = false
+    private var barFromX = 0f
+    private var barFromY = 0f
+    private var barStartDx = 0f
+    private var barStartDy = 0f
+
     private fun barRect(): RectF {
         val w = minOf(width * 0.62f, dp(380f))
-        val top = height / 2f - dp(26f)
-        return RectF((width - w) / 2f, top, (width + w) / 2f, top + dp(52f))
+        val left = ((width - w) / 2f + barDx).coerceIn(0f, maxOf(0f, width - w))
+        val top = (dp(8f) + barDy).coerceIn(0f, maxOf(0f, height - dp(72f)))
+        return RectF(left, top, left + w, top + dp(52f))
     }
     private fun barBtn(i: Int): RectF {
         val b = barRect()
-        val w = (b.right - b.left) / 4f
+        val w = (b.right - b.left) / 5f
         return RectF(b.left + i * w + dp(3f), b.top + dp(4f), b.left + (i + 1) * w - dp(3f), b.bottom - dp(4f))
+    }
+
+    /** the button that is chosen, without the "+" of a second one */
+    private fun copyBase(): String? = selName?.let { n -> GameSettings.EXTRA.firstOrNull { it.equals(n.removeSuffix("+"), true) } }
+
+    /** adds a second copy of the chosen button, or takes the second one away */
+    private fun toggleCopy() {
+        val b = copyBase()
+        if (b == null) {
+            android.widget.Toast.makeText(context, "Tap Fire, Jump, Aim or Crouch first", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (b in GameSettings.extras) {
+            GameSettings.extras.remove(b)
+            selName = null
+        } else GameSettings.extras.add(b)
+        onApply()
+        bringToFront()      // the new button must not sit above this screen
+        GameSettings.save(context)
+        postInvalidateDelayed(80)
     }
 
     private fun localBoxes(): List<CtlBox> {
@@ -451,7 +472,7 @@ class SettingsView(ctx: Context) : View(ctx) {
         p.style = Paint.Style.FILL
         p.color = 0xEE0E1217.toInt()
         c.drawRoundRect(bar, dp(6f), dp(6f), p)
-        for (i in 0 until 4) {
+        for (i in 0 until 5) {
             val r = barBtn(i)
             p.style = Paint.Style.FILL
             p.color = if (i == 3) 0xFF2E6B3A.toInt() else 0xFF2A323B.toInt()
@@ -459,12 +480,13 @@ class SettingsView(ctx: Context) : View(ctx) {
             tp.textSize = dp(13f)
             tp.color = 0xFFFFFFFF.toInt()
             tp.textAlign = Paint.Align.CENTER
-            c.drawText(barNames[i], (r.left + r.right) / 2f, (r.top + r.bottom) / 2f + dp(5f), tp)
+            val name = if (i == 4 && copyBase() in GameSettings.extras) "- COPY" else barNames[i]
+            c.drawText(name, (r.left + r.right) / 2f, (r.top + r.bottom) / 2f + dp(5f), tp)
         }
         tp.textSize = dp(11f)
         tp.color = 0xFFDDE3EA.toInt()
         tp.textAlign = Paint.Align.CENTER
-        c.drawText("Drag a button to move it. Tap it, then SIZE - / SIZE +.", width / 2f, bar.bottom + dp(16f), tp)
+        c.drawText("Drag buttons or this bar. Tap a button, then SIZE or + COPY.", bar.centerX(), bar.bottom + dp(16f), tp)
     }
 
     /** the stored place of a control, made from where it is now when there is none yet */
@@ -480,7 +502,17 @@ class SettingsView(ctx: Context) : View(ctx) {
             MotionEvent.ACTION_DOWN -> {
                 barDown = -1
                 dragging = false
-                for (i in 0 until 4) if (barBtn(i).contains(e.x, e.y)) { barDown = i; return true }
+                barHeld = barRect().contains(e.x, e.y)
+                barMoving = false
+                if (barHeld) {
+                    for (i in 0 until 5) if (barBtn(i).contains(e.x, e.y)) barDown = i
+                    barFromX = e.x
+                    barFromY = e.y
+                    val r = barRect()
+                    barStartDx = r.left - (width - r.width()) / 2f
+                    barStartDy = r.top - dp(8f)
+                    return true
+                }
                 var best: CtlBox? = null
                 for (b in localBoxes()) {
                     if (!b.rect.contains(e.x, e.y)) continue
@@ -496,6 +528,16 @@ class SettingsView(ctx: Context) : View(ctx) {
                 }
             }
             MotionEvent.ACTION_MOVE -> {
+                if (barHeld) {
+                    if (barMoving || kotlin.math.hypot(e.x - barFromX, e.y - barFromY) > dp(10f)) {
+                        barMoving = true
+                        barDown = -1      // a drag is not a press
+                        barDx = barStartDx + e.x - barFromX
+                        barDy = barStartDy + e.y - barFromY
+                        invalidate()
+                    }
+                    return true
+                }
                 val n = selName
                 if (dragging && n != null) {
                     val px = ((e.x - grabDx) / width * 100f).coerceIn(4f, 96f)
@@ -507,6 +549,7 @@ class SettingsView(ctx: Context) : View(ctx) {
                 }
             }
             MotionEvent.ACTION_UP -> {
+                barHeld = false
                 if (barDown >= 0) {
                     if (barBtn(barDown).contains(e.x, e.y)) {
                         when (barDown) {
@@ -523,7 +566,8 @@ class SettingsView(ctx: Context) : View(ctx) {
                                 }
                             }
                             2 -> { GameSettings.resetLayout(); onApply(); GameSettings.save(context) }
-                            else -> finishLayout()
+                            3 -> finishLayout()
+                            else -> toggleCopy()
                         }
                     }
                     barDown = -1
@@ -534,7 +578,7 @@ class SettingsView(ctx: Context) : View(ctx) {
                 }
                 invalidate()
             }
-            MotionEvent.ACTION_CANCEL -> { barDown = -1; dragging = false }
+            MotionEvent.ACTION_CANCEL -> { barDown = -1; dragging = false; barHeld = false }
         }
         return true
     }

@@ -31,6 +31,23 @@ class HudView(ctx: Context) : View(ctx) {
     var nades = 0
     private var slotTexts = listOf("", "", "")
     private var cur = 0
+    private var guns = listOf("", "")
+    /** The side view of every gun: flat pieces in a 100 x 30 box, muzzle to the right. */
+    private val shapes: Map<String, List<FloatArray>> by lazy {
+        mapOf(
+            "rifle" to listOf(floatArrayOf(2f, 9f, 18f, 10f, 18f, 15f, 4f, 21f), floatArrayOf(18f, 9f, 62f, 9f, 62f, 16f, 18f, 16f), floatArrayOf(62f, 10f, 80f, 10f, 80f, 15f, 62f, 15f), floatArrayOf(80f, 11f, 97f, 11f, 97f, 13f, 80f, 13f), floatArrayOf(30f, 5f, 56f, 5f, 56f, 7f, 30f, 7f), floatArrayOf(84f, 6f, 87f, 6f, 87f, 11f, 84f, 11f), floatArrayOf(30f, 16f, 37f, 16f, 33f, 26f, 27f, 26f), floatArrayOf(44f, 16f, 52f, 16f, 55f, 29f, 48f, 29f)),
+            "akm" to listOf(floatArrayOf(2f, 12f, 22f, 10f, 22f, 15f, 4f, 23f), floatArrayOf(22f, 9f, 62f, 9f, 62f, 16f, 22f, 16f), floatArrayOf(62f, 9f, 78f, 9f, 78f, 13f, 62f, 13f), floatArrayOf(62f, 14f, 78f, 14f, 78f, 17f, 62f, 17f), floatArrayOf(78f, 11f, 97f, 11f, 97f, 13f, 78f, 13f), floatArrayOf(84f, 5f, 87f, 11f, 83f, 11f), floatArrayOf(32f, 16f, 39f, 16f, 35f, 27f, 29f, 27f), floatArrayOf(46f, 16f, 54f, 16f, 66f, 27f, 59f, 30f)),
+            "smg" to listOf(floatArrayOf(8f, 8f, 11f, 8f, 11f, 20f, 8f, 20f), floatArrayOf(11f, 9f, 30f, 9f, 30f, 11f, 11f, 11f), floatArrayOf(30f, 8f, 68f, 8f, 68f, 17f, 30f, 17f), floatArrayOf(68f, 11f, 82f, 11f, 82f, 14f, 68f, 14f), floatArrayOf(36f, 17f, 43f, 17f, 40f, 27f, 34f, 27f), floatArrayOf(52f, 17f, 59f, 17f, 59f, 30f, 52f, 30f)),
+            "uzi" to listOf(floatArrayOf(24f, 8f, 70f, 8f, 70f, 17f, 24f, 17f), floatArrayOf(70f, 11f, 80f, 11f, 80f, 14f, 70f, 14f), floatArrayOf(42f, 17f, 51f, 17f, 51f, 30f, 42f, 30f), floatArrayOf(12f, 9f, 24f, 9f, 24f, 11f, 12f, 11f), floatArrayOf(36f, 5f, 40f, 5f, 40f, 8f, 36f, 8f)),
+            "pistol" to listOf(floatArrayOf(32f, 7f, 72f, 7f, 72f, 14f, 32f, 14f), floatArrayOf(34f, 14f, 47f, 14f, 42f, 28f, 31f, 28f), floatArrayOf(47f, 14f, 54f, 14f, 54f, 18f, 47f, 18f)),
+            "shotgun" to listOf(floatArrayOf(2f, 10f, 22f, 9f, 22f, 15f, 4f, 22f), floatArrayOf(22f, 9f, 50f, 9f, 50f, 16f, 22f, 16f), floatArrayOf(50f, 9f, 96f, 9f, 96f, 12f, 50f, 12f), floatArrayOf(50f, 13f, 86f, 13f, 86f, 15f, 50f, 15f), floatArrayOf(56f, 12f, 74f, 12f, 74f, 18f, 56f, 18f), floatArrayOf(30f, 16f, 37f, 16f, 33f, 25f, 27f, 25f), floatArrayOf(42f, 16f, 50f, 16f, 50f, 24f, 42f, 24f)),
+            "sniper" to listOf(floatArrayOf(2f, 11f, 28f, 9f, 50f, 11f, 50f, 16f, 28f, 15f, 4f, 23f), floatArrayOf(50f, 11f, 70f, 11f, 70f, 15f, 50f, 15f), floatArrayOf(70f, 11f, 98f, 11f, 98f, 13f, 70f, 13f), floatArrayOf(36f, 3f, 62f, 3f, 62f, 7f, 36f, 7f), floatArrayOf(42f, 7f, 45f, 7f, 45f, 11f, 42f, 11f), floatArrayOf(55f, 7f, 58f, 7f, 58f, 11f, 55f, 11f)),
+            "sks" to listOf(floatArrayOf(2f, 11f, 28f, 9f, 48f, 10f, 48f, 16f, 28f, 15f, 4f, 23f), floatArrayOf(48f, 9f, 74f, 9f, 74f, 16f, 48f, 16f), floatArrayOf(74f, 11f, 98f, 11f, 98f, 13f, 74f, 13f), floatArrayOf(52f, 16f, 60f, 16f, 60f, 23f, 52f, 23f), floatArrayOf(40f, 5f, 58f, 5f, 58f, 7f, 40f, 7f)),
+            "lmg" to listOf(floatArrayOf(2f, 9f, 18f, 9f, 18f, 17f, 3f, 21f), floatArrayOf(18f, 8f, 64f, 8f, 64f, 17f, 18f, 17f), floatArrayOf(64f, 10f, 94f, 10f, 94f, 14f, 64f, 14f), floatArrayOf(36f, 17f, 56f, 17f, 56f, 29f, 36f, 29f), floatArrayOf(76f, 14f, 79f, 14f, 73f, 28f, 70f, 28f), floatArrayOf(80f, 14f, 83f, 14f, 90f, 28f, 87f, 28f), floatArrayOf(30f, 4f, 50f, 4f, 50f, 6f, 30f, 6f)),
+            "s686" to listOf(floatArrayOf(2f, 13f, 30f, 9f, 44f, 9f, 44f, 16f, 30f, 16f, 6f, 24f), floatArrayOf(44f, 9f, 96f, 9f, 96f, 12f, 44f, 12f), floatArrayOf(44f, 13f, 96f, 13f, 96f, 16f, 44f, 16f)),
+            "rocket" to listOf(floatArrayOf(14f, 10f, 70f, 10f, 70f, 16f, 14f, 16f), floatArrayOf(2f, 6f, 14f, 10f, 14f, 16f, 2f, 20f), floatArrayOf(70f, 9f, 82f, 6f, 98f, 13f, 82f, 20f, 70f, 17f), floatArrayOf(34f, 16f, 40f, 16f, 40f, 27f, 34f, 27f), floatArrayOf(52f, 16f, 58f, 16f, 58f, 25f, 52f, 25f), floatArrayOf(40f, 5f, 52f, 5f, 52f, 10f, 40f, 10f))
+        )
+    }
     private var pick = ""
     private var list = ""
     private var feed = ""
@@ -72,6 +89,11 @@ class HudView(ctx: Context) : View(ctx) {
         val nf = t.get("feed").optjstring("")
         if (ns != slotTexts || nc != cur || np != pick || nl != list || nf != feed) {
             slotTexts = ns; cur = nc; pick = np; list = nl; feed = nf
+            postInvalidateOnAnimation()
+        }
+        val ng = listOf(t.get("gun1").optjstring(""), t.get("gun2").optjstring(""))
+        if (ng != guns) {
+            guns = ng
             postInvalidateOnAnimation()
         }
         val nhl = t.get("helmet").optint(0)
@@ -166,12 +188,8 @@ class HudView(ctx: Context) : View(ctx) {
         c.drawText("$nadeName x$nades", width * 0.69f, height * 0.73f, text)
         text.clearShadowLayer()
 
-        // gun slots under the 3, 1 and 2 buttons; the one in your hands is yellow
-        val xs = floatArrayOf(0.46f, 0.54f, 0.38f)
-        for (i in 0 until 3) {
-            if (slotTexts[i].isEmpty()) continue
-            label(c, slotTexts[i], width * xs[i], height * 0.935f, 13f * u, if (cur == i + 1) 0xFFFFD54F.toInt() else 0xFFFFFFFF.toInt())
-        }
+        // the two gun boxes, each with its own gun; the one in your hands has a yellow frame
+        for (i in 0 until 2) drawGun(c, i, width * (if (i == 0) 0.422f else 0.502f), height * 0.79f, width * 0.076f, height * 0.15f, u)
         // the list of the ^ arrow, going up from it
         if (pick.isNotEmpty()) {
             val x = width * (if (pick == "H") 0.31f else 0.69f)
@@ -263,6 +281,33 @@ class HudView(ctx: Context) : View(ctx) {
         fill.color = if (dur > 30) 0xFFFFFFFF.toInt() else 0xFFFF3B30.toInt()
         rect.set(x + 5f * u, y + 41f * u, x + 5f * u + 36f * u * (dur.coerceIn(0, 100) / 100f), y + 45f * u)
         c.drawRect(rect, fill)
+    }
+
+    private fun drawGun(c: Canvas, i: Int, x: Float, y: Float, w: Float, h: Float, u: Float) {
+        val active = cur == i + 1
+        fill.color = 0x88000000.toInt()
+        rect.set(x, y, x + w, y + h)
+        c.drawRect(rect, fill)
+        if (active) {
+            fill.color = 0xFFF2B722.toInt()
+            val t = 2f * u
+            rect.set(x, y, x + w, y + t); c.drawRect(rect, fill)
+            rect.set(x, y + h - t, x + w, y + h); c.drawRect(rect, fill)
+            rect.set(x, y, x + t, y + h); c.drawRect(rect, fill)
+            rect.set(x + w - t, y, x + w, y + h); c.drawRect(rect, fill)
+        }
+        val parts = shapes[guns[i]] ?: return
+        val k = w * 0.9f / 100f
+        fill.color = if (active) 0xFFFFFFFF.toInt() else 0xFFA8ADB3.toInt()
+        for (a in parts) {
+            path.reset()
+            path.moveTo(x + w * 0.05f + a[0] * k, y + h * 0.1f + a[1] * k)
+            for (n in 2 until a.size step 2) path.lineTo(x + w * 0.05f + a[n] * k, y + h * 0.1f + a[n + 1] * k)
+            path.close()
+            c.drawPath(path, fill)
+        }
+        // bullets in the gun / in the bag (the text is "name  25/90")
+        label(c, slotTexts[i].substringAfterLast("  "), x + w / 2f, y + h - 5f * u, 15f * u, fill.color)
     }
 
     private fun label(c: Canvas, s: String, x: Float, y: Float, size: Float, color: Int) {
