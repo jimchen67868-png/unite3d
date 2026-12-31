@@ -508,6 +508,8 @@ function publishHud()
   end
   h.cur = cur
   if unarmed then h.cur = 0 end
+  h.mode = ""
+  if not unarmed and slots[cur] ~= nil then h.mode = gunMode() end
   -- the list that the ^ arrows open for 3 seconds, the chosen one has a > mark
   h.pick = ""
   h.list = ""
@@ -3056,6 +3058,38 @@ function updateBoost(dt)
 end
 
 -- the HEAL button: a medkit when your health is low, otherwise a painkiller
+-- fire modes like PUBG: tap the word over the gun boxes (the first one in the list is what a gun starts with)
+MODES = { rifle = { "Auto", "Single", "Burst" }, smg = { "Auto", "Burst", "Single" }, akm = { "Auto", "Single" },
+  uzi = { "Auto", "Single" }, lmg = { "Auto", "Single" } }
+modeOf = {}
+burstLeft = 0
+
+function gunMode()
+  local k = slots[cur]
+  local list = MODES[k] or { "Single" }
+  return list[modeOf[k] or 1]
+end
+
+function cycleMode()
+  local k = slots[cur]
+  if unarmed or k == nil then return end
+  local list = MODES[k] or { "Single" }
+  modeOf[k] = (modeOf[k] or 1) % #list + 1
+  burstLeft = 0
+  log(WEAPONS[k].name .. ": " .. list[modeOf[k]])
+  playSound("pin", 0.3, 1.8)
+end
+
+function wantShot()
+  local m = gunMode()
+  if m == "Burst" then
+    if input.buttonsPressed["Fire"] then burstLeft = 3 end
+    return burstLeft > 0
+  end
+  burstLeft = 0
+  return input.buttonsPressed["Fire"] or (m == "Auto" and input.buttons["Fire"])
+end
+
 -- the arrow over the Heal circle: medkit or painkiller
 healType = 1
 pickKind = ""
@@ -3596,6 +3630,7 @@ function handleItems(dt)
   if input.buttonsPressed["Aim"] and not unarmed then toggleAim() end
   nadeInput(dt)
   if input.buttonsPressed["^G"] then cycleNade() end
+  if input.buttonsPressed["GunMode"] then cycleMode() end
   if input.buttonsPressed["^H"] then cycleHeal() end
   if input.buttonsPressed["Heal"] then healButton() end
   if input.buttonsPressed["Bag"] then setBag(not bagOpenState) end
@@ -3953,12 +3988,15 @@ function handleShooting(dt)
     end
   elseif input.buttonsPressed["Reload"] and mag < W.mag and reserve > 0 then
     startReload()
-  elseif ((input.buttons["Fire"] and W.auto) or input.buttonsPressed["Fire"]) and fireT <= 0 then
+  elseif wantShot() and fireT <= 0 then
     if mag > 0 then
       shoot()
+      if burstLeft > 0 then burstLeft = burstLeft - 1 end
     elseif reserve > 0 then
+      burstLeft = 0
       startReload()
     else
+      burstLeft = 0
       fireT = 1
       log("Out of " .. AMMONAMES[W.ammo] .. " ammo for the " .. W.name .. "! Find ammo or tap WEAPON.")
     end
@@ -13315,6 +13353,7 @@ end
         scene.addButton()?.let { it.name = "Settings"; it.x = 95f; it.y = 8f; it.sx = 0.6f }      // opens the settings screen
         scene.addButton()?.let { it.name = "Aim"; it.x = 95f; it.y = 50f; it.sx = 0.9f }
         scene.addButton()?.let { it.name = "Grenade"; it.x = 69f; it.y = 91f; it.sx = 0.7f }
+        scene.addButton()?.let { it.name = "GunMode"; it.x = 50f; it.y = 75f; it.sx = 0.6f }
         scene.addButton()?.let { it.name = "^G"; it.x = 69f; it.y = 80f; it.sx = 0.45f }
         scene.addButton()?.let { it.name = "^H"; it.x = 31f; it.y = 80f; it.sx = 0.45f }
         scene.addButton()?.let { it.name = "Heal"; it.x = 31f; it.y = 91f; it.sx = 0.7f }

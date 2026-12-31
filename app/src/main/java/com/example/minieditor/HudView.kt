@@ -32,6 +32,7 @@ class HudView(ctx: Context) : View(ctx) {
     private var slotTexts = listOf("", "", "")
     private var cur = 0
     private var guns = listOf("", "")
+    private var mode = ""
     private val shapes get() = GUN_SHAPES
     private var pick = ""
     private var list = ""
@@ -76,9 +77,14 @@ class HudView(ctx: Context) : View(ctx) {
             slotTexts = ns; cur = nc; pick = np; list = nl; feed = nf
             postInvalidateOnAnimation()
         }
-        val ng = listOf(t.get("gun1").optjstring(""), t.get("gun2").optjstring(""))
-        if (ng != guns) {
-            guns = ng
+        val ngun = listOf(t.get("gun1").optjstring(""), t.get("gun2").optjstring(""))
+        if (ngun != guns) {
+            guns = ngun
+            postInvalidateOnAnimation()
+        }
+        val nmode = t.get("mode").optjstring("")
+        if (nmode != mode) {
+            mode = nmode
             postInvalidateOnAnimation()
         }
         val nhl = t.get("helmet").optint(0)
@@ -175,6 +181,13 @@ class HudView(ctx: Context) : View(ctx) {
 
         // the two gun boxes, each with its own gun; the one in your hands has a yellow frame
         for (i in 0 until 2) drawGun(c, i, width * (if (i == 0) 0.422f else 0.502f), height * 0.79f, width * 0.076f, height * 0.15f, u)
+        // the fire mode of the gun in your hands, over the boxes (tap it to change)
+        if (mode.isNotEmpty()) {
+            fill.color = 0xAA000000.toInt()
+            rect.set(width * 0.468f, height * 0.735f, width * 0.532f, height * 0.785f)
+            c.drawRect(rect, fill)
+            label(c, mode, width * 0.5f, height * 0.773f, 17f * u, 0xFFFFFFFF.toInt())
+        }
         // the list of the ^ arrow, going up from it
         if (pick.isNotEmpty()) {
             val x = width * (if (pick == "H") 0.31f else 0.69f)
