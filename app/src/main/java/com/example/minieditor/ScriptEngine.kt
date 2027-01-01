@@ -554,13 +554,13 @@ class ScriptEngine(private val scene: Scene, private val log: (String) -> Unit) 
 
     /**
      * Copies script changes into the objects. Scripted objects and ones scripts touched lately are read every time;
-     * a quiet object (a wall, a still prop) is only looked at every 8th time, which saves most of the work in big scenes.
+     * a quiet object (a wall, a still prop) is only looked at every 16th time, which saves most of the work in big scenes.
      */
     private fun pullAll() {
         pullNo++
         for ((o, t) in snapshot()) {
             val c = pushCache[o]
-            if (c != null && c[18] >= 90f && !instByObj.containsKey(o) && ((pullNo + System.identityHashCode(o)) and 7) != 0) continue
+            if (c != null && c[18] >= 90f && !instByObj.containsKey(o) && ((pullNo + System.identityHashCode(o)) and 15) != 0) continue
             if (pull(o, t)) {
                 if (c != null) c[18] = 0f
             } else if (c != null && c[18] < 1000f) {
@@ -1010,7 +1010,7 @@ class ScriptEngine(private val scene: Scene, private val log: (String) -> Unit) 
         updateInput()
         pushWorld()
         if (!quietInit) {
-            // the objects that exist at the start and have no script (walls, floors, props) are quiet at once: they are only looked at every 8th time.
+            // the objects that exist at the start and have no script (walls, floors, props) are quiet at once: they are only looked at every 16th time.
             // (Before they needed 90 looks, which took many seconds on a slow phone, and the pull step was slow all that time.)
             quietInit = true
             for ((o, _) in tables) if (!instByObj.containsKey(o)) pushCache[o]?.let { it[18] = 90f }
