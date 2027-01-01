@@ -5332,13 +5332,9 @@ function updateStance(dt, moving, swimmingNow)
     autoRun = false
   else
     if input.buttonsPressed["Crouch"] then
-      if stance == 1 then stance = 0 else stance = 1 end
-      sprintOn = false
-      autoRun = false
+      if stance == 1 then stance = 0 else stance = 1 end      -- a sprint goes on
     elseif input.buttonsPressed["Prone"] then
-      if stance == 2 then stance = 0 else stance = 2 end
-      sprintOn = false
-      autoRun = false
+      if stance == 2 then stance = 0 else stance = 2 end      -- a sprint goes on
     elseif input.buttonsPressed["Run"] then
       if autoRun then
         autoRun = false          -- RUN again: the auto-run stops
@@ -6950,15 +6946,15 @@ function update(dt)
   if not swimming then
     -- standing up from a crouch or from lying takes a moment: until the body is up you still move slowly, and the run starts only then
     local rising = stance == 0 and curSy < STANCE_SY[0] - 0.12
-    if stance == 1 then
+    if sprintOn and aimLevel == 0 and aimT <= 0 then
+      sp = sp * ({ [0] = 1.55, [1] = 1.1, [2] = 0.55 })[stance]      -- sprint: standing fast, crouched slower, prone slowest
+    elseif stance == 1 then
       sp = sp * 0.55
     elseif stance == 2 then
       sp = sp * 0.28
     elseif rising then
       local f = (curSy - STANCE_SY[2]) / (STANCE_SY[0] - STANCE_SY[2])
       sp = sp * (0.28 + 0.72 * math.max(0, math.min(1, f)))
-    elseif sprintOn and aimLevel == 0 and aimT <= 0 then
-      sp = sp * 1.55
     end
   end
   -- cliffs: a slope steeper than about 55 degrees cannot be walked up (no popping up a cliff face)
