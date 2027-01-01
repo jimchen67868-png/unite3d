@@ -236,7 +236,7 @@ class BagView(ctx: Context, private val onTap: (String) -> Unit) : View(ctx) {
                 // the gun itself
                 p.style = Paint.Style.FILL
                 p.color = if (active) white else grey
-                for (a in GUN_SHAPES[r.getOrElse(6) { "" }].orEmpty()) {
+                for (a in gunShape(r.getOrElse(9) { "" })) {
                     val shape = android.graphics.Path()
                     shape.moveTo(b.left + 24f + a[0] * 0.66f, b.top + 13f + a[1] * 0.66f)
                     for (n in 2 until a.size step 2) shape.lineTo(b.left + 24f + a[n] * 0.66f, b.top + 13f + a[n + 1] * 0.66f)

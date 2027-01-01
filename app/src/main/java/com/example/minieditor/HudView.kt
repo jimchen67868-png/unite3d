@@ -34,7 +34,6 @@ class HudView(ctx: Context) : View(ctx) {
     private var guns = listOf("", "")
     private var mode = ""
     private var gunPlaces = ""
-    private val shapes get() = GUN_SHAPES
     private var pick = ""
     private var list = ""
     private var feed = ""
@@ -78,7 +77,7 @@ class HudView(ctx: Context) : View(ctx) {
             slotTexts = ns; cur = nc; pick = np; list = nl; feed = nf
             postInvalidateOnAnimation()
         }
-        val ngun = listOf(t.get("gun1").optjstring(""), t.get("gun2").optjstring(""))
+        val ngun = listOf(t.get("shape1").optjstring(""), t.get("shape2").optjstring(""))
         if (ngun != guns) {
             guns = ngun
             postInvalidateOnAnimation()
@@ -312,7 +311,7 @@ class HudView(ctx: Context) : View(ctx) {
             rect.set(x, y, x + t, y + h); c.drawRect(rect, fill)
             rect.set(x + w - t, y, x + w, y + h); c.drawRect(rect, fill)
         }
-        val parts = shapes[guns[i]] ?: return
+        val parts = gunShape(guns[i])
         val k = w * 0.9f / 100f
         fill.color = if (active) 0xFFFFFFFF.toInt() else 0xFFA8ADB3.toInt()
         for (a in parts) {
@@ -336,21 +335,8 @@ class HudView(ctx: Context) : View(ctx) {
     }
 }
 
-/** The side view of every gun: flat pieces in a 100 x 30 box, muzzle to the right. */
-internal val GUN_SHAPES: Map<String, List<FloatArray>> = mapOf(
-    "scar" to listOf(floatArrayOf(2f, 9f, 20f, 10f, 20f, 16f, 3f, 22f), floatArrayOf(20f, 8f, 66f, 8f, 66f, 17f, 20f, 17f), floatArrayOf(66f, 10f, 80f, 10f, 80f, 15f, 66f, 15f), floatArrayOf(80f, 11f, 96f, 11f, 96f, 13f, 80f, 13f), floatArrayOf(28f, 4f, 62f, 4f, 62f, 7f, 28f, 7f), floatArrayOf(32f, 17f, 39f, 17f, 36f, 26f, 30f, 26f), floatArrayOf(46f, 17f, 55f, 17f, 55f, 28f, 46f, 28f)),
-    "groza" to listOf(floatArrayOf(6f, 10f, 30f, 9f, 30f, 19f, 8f, 23f), floatArrayOf(30f, 8f, 68f, 8f, 68f, 17f, 30f, 17f), floatArrayOf(68f, 11f, 84f, 11f, 84f, 14f, 68f, 14f), floatArrayOf(36f, 3f, 64f, 3f, 66f, 8f, 60f, 8f, 58f, 6f, 40f, 6f, 38f, 8f, 34f, 8f), floatArrayOf(14f, 19f, 22f, 19f, 26f, 29f, 18f, 30f), floatArrayOf(48f, 17f, 55f, 17f, 52f, 27f, 46f, 27f)),
-    "vector" to listOf(floatArrayOf(14f, 9f, 26f, 9f, 26f, 12f, 14f, 12f), floatArrayOf(26f, 6f, 72f, 6f, 72f, 16f, 26f, 16f), floatArrayOf(44f, 16f, 72f, 16f, 62f, 25f, 48f, 25f), floatArrayOf(72f, 9f, 84f, 9f, 84f, 13f, 72f, 13f), floatArrayOf(30f, 16f, 37f, 16f, 34f, 27f, 28f, 27f), floatArrayOf(48f, 25f, 56f, 25f, 56f, 30f, 48f, 30f)),
-    "awm" to listOf(floatArrayOf(2f, 11f, 18f, 8f, 50f, 10f, 50f, 17f, 32f, 16f, 26f, 22f, 20f, 16f, 4f, 23f), floatArrayOf(50f, 11f, 72f, 11f, 72f, 16f, 50f, 16f), floatArrayOf(72f, 11f, 98f, 11f, 98f, 14f, 72f, 14f), floatArrayOf(30f, 2f, 66f, 2f, 66f, 7f, 30f, 7f), floatArrayOf(38f, 7f, 42f, 7f, 42f, 11f, 38f, 11f), floatArrayOf(56f, 7f, 60f, 7f, 60f, 11f, 56f, 11f), floatArrayOf(52f, 17f, 60f, 17f, 60f, 23f, 52f, 23f)),
-            "rifle" to listOf(floatArrayOf(2f, 9f, 18f, 10f, 18f, 15f, 4f, 21f), floatArrayOf(18f, 9f, 62f, 9f, 62f, 16f, 18f, 16f), floatArrayOf(62f, 10f, 80f, 10f, 80f, 15f, 62f, 15f), floatArrayOf(80f, 11f, 97f, 11f, 97f, 13f, 80f, 13f), floatArrayOf(30f, 5f, 56f, 5f, 56f, 7f, 30f, 7f), floatArrayOf(84f, 6f, 87f, 6f, 87f, 11f, 84f, 11f), floatArrayOf(30f, 16f, 37f, 16f, 33f, 26f, 27f, 26f), floatArrayOf(44f, 16f, 52f, 16f, 55f, 29f, 48f, 29f)),
-            "akm" to listOf(floatArrayOf(2f, 12f, 22f, 10f, 22f, 15f, 4f, 23f), floatArrayOf(22f, 9f, 62f, 9f, 62f, 16f, 22f, 16f), floatArrayOf(62f, 9f, 78f, 9f, 78f, 13f, 62f, 13f), floatArrayOf(62f, 14f, 78f, 14f, 78f, 17f, 62f, 17f), floatArrayOf(78f, 11f, 97f, 11f, 97f, 13f, 78f, 13f), floatArrayOf(84f, 5f, 87f, 11f, 83f, 11f), floatArrayOf(32f, 16f, 39f, 16f, 35f, 27f, 29f, 27f), floatArrayOf(46f, 16f, 54f, 16f, 66f, 27f, 59f, 30f)),
-            "smg" to listOf(floatArrayOf(8f, 8f, 11f, 8f, 11f, 20f, 8f, 20f), floatArrayOf(11f, 9f, 30f, 9f, 30f, 11f, 11f, 11f), floatArrayOf(30f, 8f, 68f, 8f, 68f, 17f, 30f, 17f), floatArrayOf(68f, 11f, 82f, 11f, 82f, 14f, 68f, 14f), floatArrayOf(36f, 17f, 43f, 17f, 40f, 27f, 34f, 27f), floatArrayOf(52f, 17f, 59f, 17f, 59f, 30f, 52f, 30f)),
-            "uzi" to listOf(floatArrayOf(24f, 8f, 70f, 8f, 70f, 17f, 24f, 17f), floatArrayOf(70f, 11f, 80f, 11f, 80f, 14f, 70f, 14f), floatArrayOf(42f, 17f, 51f, 17f, 51f, 30f, 42f, 30f), floatArrayOf(12f, 9f, 24f, 9f, 24f, 11f, 12f, 11f), floatArrayOf(36f, 5f, 40f, 5f, 40f, 8f, 36f, 8f)),
-            "pistol" to listOf(floatArrayOf(32f, 7f, 72f, 7f, 72f, 14f, 32f, 14f), floatArrayOf(34f, 14f, 47f, 14f, 42f, 28f, 31f, 28f), floatArrayOf(47f, 14f, 54f, 14f, 54f, 18f, 47f, 18f)),
-            "shotgun" to listOf(floatArrayOf(2f, 10f, 22f, 9f, 22f, 15f, 4f, 22f), floatArrayOf(22f, 9f, 50f, 9f, 50f, 16f, 22f, 16f), floatArrayOf(50f, 9f, 96f, 9f, 96f, 12f, 50f, 12f), floatArrayOf(50f, 13f, 86f, 13f, 86f, 15f, 50f, 15f), floatArrayOf(56f, 12f, 74f, 12f, 74f, 18f, 56f, 18f), floatArrayOf(30f, 16f, 37f, 16f, 33f, 25f, 27f, 25f), floatArrayOf(42f, 16f, 50f, 16f, 50f, 24f, 42f, 24f)),
-            "sniper" to listOf(floatArrayOf(2f, 11f, 28f, 9f, 50f, 11f, 50f, 16f, 28f, 15f, 4f, 23f), floatArrayOf(50f, 11f, 70f, 11f, 70f, 15f, 50f, 15f), floatArrayOf(70f, 11f, 98f, 11f, 98f, 13f, 70f, 13f), floatArrayOf(36f, 3f, 62f, 3f, 62f, 7f, 36f, 7f), floatArrayOf(42f, 7f, 45f, 7f, 45f, 11f, 42f, 11f), floatArrayOf(55f, 7f, 58f, 7f, 58f, 11f, 55f, 11f)),
-            "sks" to listOf(floatArrayOf(2f, 11f, 28f, 9f, 48f, 10f, 48f, 16f, 28f, 15f, 4f, 23f), floatArrayOf(48f, 9f, 74f, 9f, 74f, 16f, 48f, 16f), floatArrayOf(74f, 11f, 98f, 11f, 98f, 13f, 74f, 13f), floatArrayOf(52f, 16f, 60f, 16f, 60f, 23f, 52f, 23f), floatArrayOf(40f, 5f, 58f, 5f, 58f, 7f, 40f, 7f)),
-            "lmg" to listOf(floatArrayOf(2f, 9f, 18f, 9f, 18f, 17f, 3f, 21f), floatArrayOf(18f, 8f, 64f, 8f, 64f, 17f, 18f, 17f), floatArrayOf(64f, 10f, 94f, 10f, 94f, 14f, 64f, 14f), floatArrayOf(36f, 17f, 56f, 17f, 56f, 29f, 36f, 29f), floatArrayOf(76f, 14f, 79f, 14f, 73f, 28f, 70f, 28f), floatArrayOf(80f, 14f, 83f, 14f, 90f, 28f, 87f, 28f), floatArrayOf(30f, 4f, 50f, 4f, 50f, 6f, 30f, 6f)),
-            "s686" to listOf(floatArrayOf(2f, 13f, 30f, 9f, 44f, 9f, 44f, 16f, 30f, 16f, 6f, 24f), floatArrayOf(44f, 9f, 96f, 9f, 96f, 12f, 44f, 12f), floatArrayOf(44f, 13f, 96f, 13f, 96f, 16f, 44f, 16f)),
-            "rocket" to listOf(floatArrayOf(14f, 10f, 70f, 10f, 70f, 16f, 14f, 16f), floatArrayOf(2f, 6f, 14f, 10f, 14f, 16f, 2f, 20f), floatArrayOf(70f, 9f, 82f, 6f, 98f, 13f, 82f, 20f, 70f, 17f), floatArrayOf(34f, 16f, 40f, 16f, 40f, 27f, 34f, 27f), floatArrayOf(52f, 16f, 58f, 16f, 58f, 25f, 52f, 25f), floatArrayOf(40f, 5f, 52f, 5f, 52f, 10f, 40f, 10f))
-)
+/** A gun picture from the game's script: pieces "x,y,x,y..." parted by ";", in a 100 x 30 box. */
+internal fun gunShape(s: String): List<FloatArray> = s.split(";").mapNotNull { piece ->
+    val n = piece.split(",").mapNotNull { it.trim().toFloatOrNull() }
+    if (n.size >= 6 && n.size % 2 == 0) n.toFloatArray() else null
+}
