@@ -865,7 +865,10 @@ ATTCOL = { { 0.9, 0.2, 0.2 }, { 0.2, 0.8, 0.8 }, { 0.2, 0.5, 0.95 }, { 0.3, 0.3,
 ATTHEX = { "E63333", "33CCCC", "3380F2", "4D4D5C", "F29919", "8C6133" }
 
 -- which attachment fits which gun
+BASE = {}      -- a newer gun takes the same attachments as the gun it is built on
+
 function attOk(key, k)
+  key = BASE[key] or key
   if key == "rocket" then return false end
   if k <= 3 then return key == "rifle" or key == "akm" or key == "smg" or key == "uzi" or key == "sks" or key == "lmg" end
   if k == 4 then return key ~= "shotgun" and key ~= "s686" and key ~= "lmg" end
@@ -1841,7 +1844,7 @@ end
 
 -- a shot of another player: the sound from where he stands (in the right ear), the flash and a tracer
 mpErrShown = false
-MPVER = 13      -- the version of the multiplayer messages: both phones must have the same (load the sample game again on both)
+MPVER = 14      -- the version of the multiplayer messages: both phones must have the same (load the sample game again on both)
 
 -- calls a function of the multiplayer code and shows the first error in the log (so that I can see what went wrong)
 function mpSafe(fn, a, b, c, d)
@@ -2369,7 +2372,7 @@ function takeNetHit(dmg, zn, fromId)
   self.lastBotHit = nil
 end
 
-MP_WKEYS = { "rifle", "smg", "pistol", "shotgun", "sniper", "rocket", "akm", "sks", "uzi", "lmg", "s686" }
+MP_WKEYS = { "rifle", "smg", "pistol", "shotgun", "sniper", "rocket", "akm", "sks", "uzi", "lmg", "s686", "scar", "groza", "vector", "awm" }
 
 -- what the others must see on you: the gun in your hands (a number), your helmet and vest level, and whether you aim
 function mpLook()
@@ -3700,6 +3703,29 @@ BACKLOOK = {
   lmg     = { len = 1.05, th = 0.1, r1 = 0.16, g1 = 0.17, b1 = 0.15, r2 = 0.07, g2 = 0.07, b2 = 0.07, rl = 0.34 },
   s686    = { len = 0.85, th = 0.09, r1 = 0.30, g1 = 0.22, b1 = 0.13, r2 = 0.12, g2 = 0.12, b2 = 0.12, rl = 0.24 }
 }
+
+-- more guns: each starts as a copy of an older one (model, sound, attachments), then gets its own numbers
+MORE = {
+  { "scar", "rifle", { name = "SCAR-L", dmg = 21, rate = 0.096, recoil = 0.32, spread = 0.009 } },
+  { "groza", "akm", { name = "Groza", dmg = 29, rate = 0.08, recoil = 0.7, len = 0.85, pitch = 0.95 } },
+  { "vector", "uzi", { name = "Vector", mag = 19, dmg = 15, rate = 0.05, recoil = 0.22, spread = 0.015 } },
+  { "awm", "sniper", { name = "AWM", dmg = 140, rate = 1.8, speed = 750, recoil = 2.0, pitch = 0.4 } }
+}
+
+function copyOf(t)
+  if type(t) ~= "table" then return t end
+  local c = {}
+  for k, v in pairs(t) do c[k] = v end
+  return c
+end
+
+for _, m in ipairs(MORE) do
+  local key, base = m[1], m[2]
+  BASE[key] = base
+  WEAPONS[key] = copyOf(WEAPONS[base])
+  for k, v in pairs(m[3]) do WEAPONS[key][k] = v end
+  EXTMAG[key], GUNSHOW[key], BACKLOOK[key], MODES[key] = EXTMAG[base], GUNSHOW[base], BACKLOOK[base], MODES[base]
+end
 
 -- shows a long gun from the bag on the back (the first one that is not in the hands), or nothing when there is none
 function updateBackGun()
@@ -8798,7 +8824,7 @@ function updateMarker()
   end
 end
 
-MP_WKEYS = { "rifle", "smg", "pistol", "shotgun", "sniper", "rocket", "akm", "sks", "uzi", "lmg", "s686" }
+MP_WKEYS = { "rifle", "smg", "pistol", "shotgun", "sniper", "rocket", "akm", "sks", "uzi", "lmg", "s686", "scar", "groza", "vector", "awm" }
 
 function mpAng(a, b, k)
   local d = (b - a + 180) % 360 - 180
@@ -13288,9 +13314,11 @@ end
             o.collider = 2; o.emit = 0.35f; o.shadow = false
         }
         // weapons lie around as long flat shapes in the colour of the gun
-        val weaponKeys = arrayOf("rifle", "rifle", "rifle", "rifle", "akm", "akm", "smg", "smg", "smg", "uzi", "shotgun", "shotgun", "s686", "pistol", "pistol", "sks", "sniper", "lmg", "rocket")
-        val weaponLen = mapOf("rifle" to 1.0f, "smg" to 0.7f, "pistol" to 0.4f, "shotgun" to 0.95f, "sniper" to 1.3f, "rocket" to 1.2f, "akm" to 1.0f, "sks" to 1.15f, "uzi" to 0.6f, "lmg" to 1.15f, "s686" to 0.9f)
+        val weaponKeys = arrayOf("rifle", "rifle", "rifle", "rifle", "akm", "akm", "smg", "smg", "smg", "uzi", "shotgun", "shotgun", "s686", "pistol", "pistol", "sks", "sniper", "lmg", "rocket", "scar", "scar", "groza", "groza", "vector", "vector", "awm")
+        val weaponLen = mapOf("scar" to 1.0f, "groza" to 0.85f, "vector" to 0.6f, "awm" to 1.35f, "rifle" to 1.0f, "smg" to 0.7f, "pistol" to 0.4f, "shotgun" to 0.95f, "sniper" to 1.3f, "rocket" to 1.2f, "akm" to 1.0f, "sks" to 1.15f, "uzi" to 0.6f, "lmg" to 1.15f, "s686" to 0.9f)
         val weaponCol = mapOf(
+            "scar" to floatArrayOf(0.55f, 0.48f, 0.32f), "groza" to floatArrayOf(0.3f, 0.22f, 0.15f),
+            "vector" to floatArrayOf(0.22f, 0.22f, 0.26f), "awm" to floatArrayOf(0.25f, 0.36f, 0.2f),
             "rifle" to floatArrayOf(0.25f, 0.3f, 0.25f), "smg" to floatArrayOf(0.3f, 0.3f, 0.38f), "pistol" to floatArrayOf(0.35f, 0.35f, 0.35f),
             "shotgun" to floatArrayOf(0.45f, 0.28f, 0.15f), "sniper" to floatArrayOf(0.2f, 0.34f, 0.15f), "rocket" to floatArrayOf(0.3f, 0.4f, 0.22f),
             "akm" to floatArrayOf(0.4f, 0.28f, 0.16f), "sks" to floatArrayOf(0.38f, 0.27f, 0.15f), "uzi" to floatArrayOf(0.28f, 0.28f, 0.34f),
