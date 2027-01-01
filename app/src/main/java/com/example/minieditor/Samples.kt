@@ -3632,12 +3632,149 @@ function updateCrateWindow()
   end
 end
 
+-- ===== the backpack and the loot window are drawn from here; the app only shows the boxes and reports taps and drags =====
+lootCols = 2
+
+function bagUi(data)
+  local rows = {}
+  for line in string.gmatch(data, "[^\n]+") do
+    local f = {}
+    for v in string.gmatch(line .. "|", "([^|]*)|") do f[#f + 1] = v end
+    rows[#rows + 1] = f
+  end
+  local t = {}
+  local white, grey, yellow, black, card = "FFFFFFFF", "FF9AA4B0", "FFF2B722", "FF111111", "FF20252B"
+  local function add(...) t[#t + 1] = table.concat({ ... }, "|") end
+  local function R(x, y, w, h, c) add("R", x, y, w, h, c) end
+  local function T(x, y, size, c, text, align) add("T", x, y, size, c, align or "L", tostring(text)) end
+  local function H(key, x, y, w, h) add("H", key, x, y, w, h) end
+  local function drop(key, x, y)
+    R(x, y, 15, 7, "FF4A2222")
+    T(x + 7.5, y + 5.2, 3.6, "FFFF8A80", "DROP", "C")
+    H(key, x, y, 15, 7)
+  end
+  local function close(x)
+    R(x, 2, 11, 11, "FF2A323B")
+    T(x + 5.5, 10, 6, white, "X", "C")
+    H("close", x, 2, 11, 11)
+  end
+
+  if rows[1] ~= nil and rows[1][1] == "K" then      -- the loot window
+    local n = #rows - 1
+    local w = 8 + lootCols * 71
+    local hh = 22 + math.ceil(n / lootCols) * 20
+    add("S", w, math.max(168, hh), "C")
+    R(0, 0, w, hh, "CC15181C")
+    local title = rows[1][2] or ""
+    if string.sub(title, 1, 1) == "*" then title = string.sub(title, 2) else title = title .. "'s Crate" end
+    T(6, 12, 6, white, title)
+    close(w - 14)
+    R(w - 52, 3, 35, 11, "FF2A323B")
+    T(w - 34.5, 11, 5, white, (5 - lootCols) .. "-Column", "C")
+    H("cols", w - 52, 3, 35, 11)
+    for i = 1, n do
+      local r = rows[i + 1]
+      local x = 5 + ((i - 1) % lootCols) * 71
+      local y = 19 + math.floor((i - 1) / lootCols) * 20
+      R(x, y, 69, 18.5, r[5] == "0" and "FF8D9298" or yellow)
+      T(x + 4, y + 7.5, 5, black, r[3] or "")
+      T(x + 66, y + 15.5, 5.5, black, r[4] or "", "R")
+      H("k" .. (r[2] or ""), x, y, 69, 18.5)
+    end
+    return table.concat(t, "\n")
+  end
+
+  add("S", 260, 150, "R")
+  R(0, 0, 260, 150, "E615181C")
+  local ri, slot, ai, ti, used, total = 0, 0, 0, 0, 0, 200
+  local items, guns, fitted = {}, {}, {}
+  for _, r in ipairs(rows) do
+    local k = r[1]
+    if k == "R" then      -- what you wear
+      local y = 14 + ri * 34
+      local lvl, dur, mx = tonumber(r[3]) or 0, tonumber(r[4]) or 0, tonumber(r[5]) or 1
+      local worn = lvl > 0 and dur > 0
+      R(3, y, 30, 31, card)
+      T(5, y + 6, 4, worn and white or grey, string.upper(r[2] or ""))
+      if worn then
+        T(5, y + 13, 5, yellow, "lv " .. lvl)
+        R(5, y + 16, 26 * math.min(1, dur / math.max(1, mx)), 2, white)
+        drop("dr" .. (ri + 1), 10, y + 22)
+        add("D", 3, y, 30, 31, r[2], "dr" .. (ri + 1) .. "!@0,0,152,150=let go: TAKE OFF")
+      end
+      ri = ri + 1
+    elseif (k == "W" or k == "E") and slot < 3 then      -- the guns
+      local y = 3 + slot * 49
+      slot = slot + 1
+      local active = k == "W" and r[6] == "1"
+      if active then R(36, y - 1, 115, 49, yellow) end
+      R(37, y, 113, 47, card)
+      if k == "W" then
+        T(41, y + 9, 6.5, white, r[2])
+        T(146, y + 9, 5, grey, (r[5] or "") .. "  " .. math.floor(tonumber(r[3]) or 0) .. "/" .. (r[4] or ""), "R")
+        add("P", 61, y + 13, 0.66, active and white or grey, r[10] or "")
+        local on, fit = r[8] or "", r[9] or ""
+        for j, place in ipairs({ { "Muzzle", "4" }, { "Grip", "6" }, { "Mag", "5" }, { "Scope", "123" } }) do
+          if string.find(fit, "[" .. place[2] .. "]") then
+            local x = 40 + (j - 1) * 22
+            local a = tonumber(string.match(on, "[" .. place[2] .. "]") or "")
+            R(x, y + 35, 21, 10, a and "FF5A4A18" or "FF15181C")
+            T(x + 10.5, y + 42, 4, a and white or grey, a and ATTSHORT[a] or place[1], "C")
+            if a then      -- listed first, so a tap or drag on it wins over the gun behind
+              fitted[#fitted + 1] = "H|h" .. slot .. a .. "|" .. x .. "|" .. (y + 35) .. "|21|10"
+              fitted[#fitted + 1] = "D|" .. x .. "|" .. (y + 35) .. "|21|10|" .. ATTSHORT[a] .. "|h" .. slot .. a .. "!@35,0,117,150=let go: TAKE OFF"
+            end
+          end
+        end
+        drop("d" .. slot, 131, y + 37)
+        H("w" .. slot, 37, y, 113, 47)
+        add("D", 37, y, 113, 47, r[2], "d" .. slot .. "!@35,0,225,150=let go: DROP")
+        guns[#guns + 1] = { slot, y }
+      else
+        T(93.5, y + 26, 5, grey, "EMPTY", "C")
+      end
+    elseif k == "A" then
+      ai = ai + 1
+      if (tonumber(r[3]) or 0) > 0 then items[#items + 1] = { r[2], r[3], "", "da" .. ai } end
+    elseif k == "G" or k == "F" or k == "M" or k == "P" then
+      local d = ({ G = { "Frag Grenade", "", "dgren" }, F = { "Flash Grenade", "", "dflash" },
+        M = { "Medkit", "med", "dmed" }, P = { "Painkiller", "pain", "dpain" } })[k]
+      if (tonumber(r[2]) or 0) > 0 then items[#items + 1] = { d[1], r[2], d[2], d[3] } end
+    elseif k == "T" then
+      ti = ti + 1
+      local on = r[3] == "1"
+      if on or (tonumber(r[4]) or 0) > 0 then items[#items + 1] = { r[2], on and "ON" or r[4], "t" .. ti, "x" .. ti, ti } end
+    elseif k == "C" then
+      used, total = r[2], r[3]
+    end
+  end
+  T(154, 10, 6, white, "Backpack " .. used .. "/" .. total)
+  close(246)
+  for i = 1, math.min(14, #items) do
+    local it = items[i]
+    local x = 154 + ((i - 1) % 2) * 52
+    local y = 16 + math.floor((i - 1) / 2) * 19
+    R(x, y, 51, 18, "FFD6D9DC")
+    T(x + 2, y + 7, 4.6, black, it[1])
+    T(x + 2, y + 15.5, 6, black, it[2])
+    drop(it[4], x + 34, y + 9)
+    if it[3] ~= "" then H(it[3], x, y, 51, 18) end
+    local targets = ""
+    if it[5] ~= nil then      -- an attachment goes onto a gun
+      for _, g in ipairs(guns) do targets = targets .. "g" .. g[1] .. it[5] .. "@37," .. g[2] .. ",113,47=let go: PUT ON GUN;" end
+    end
+    add("D", x, y, 51, 18, it[1], targets .. it[4] .. "!@150,0,110,150=let go: DROP")
+  end
+  for i = #fitted, 1, -1 do table.insert(t, 2, fitted[i]) end
+  return table.concat(t, "\n")
+end
+
 function setBag(on)
   bagOpenState = on
   camera.bagOpen = on
   if on then
-    camera.bagText = bagLines()
-    if crateShown and curBox ~= nil then camera.bagText = crateLines(curBox) end
+    camera.bagText = bagUi(bagLines())
+    if crateShown and curBox ~= nil then camera.bagText = bagUi(crateLines(curBox)) end
     bagT = 0.2
     playSound("pickup", 0.5, 1.3)
   end
@@ -3663,7 +3800,7 @@ function bagTapped(k)
   local c = string.sub(k, 1, 1)
   if c == "g" or c == "h" then
     gunAtt(k)
-    camera.bagText = bagLines()
+    camera.bagText = bagUi(bagLines())
     return
   end
   if k == "close" then
@@ -3698,7 +3835,7 @@ function bagTapped(k)
     local n = tonumber(string.sub(k, 2))
     if n ~= nil and slots[n] ~= nil and n ~= cur then startSwap(n) end
   end
-  if bagOpenState then camera.bagText = bagLines() end
+  if bagOpenState then camera.bagText = bagUi(bagLines()) end
 end
 
 -- WEAPON, GRENADE, HEAL and BAG buttons (work on foot and in a vehicle)
@@ -3737,13 +3874,16 @@ function handleItems(dt)
   autoTake()
   if tap ~= nil and tap ~= "" and bagOpenState then
     if crateShown then
-      if tap == "close" then
+      if tap == "cols" then
+        lootCols = 5 - lootCols
+        camera.bagText = bagUi(crateLines(curBox))
+      elseif tap == "close" then
         crateShown = false
         crateClosed = curBox
         setBag(false)
       else
         takeLoot(curBox, string.sub(tap, 2))
-        camera.bagText = crateLines(curBox)
+        camera.bagText = bagUi(crateLines(curBox))
       end
     else
       bagTapped(tap)
@@ -3753,8 +3893,8 @@ function handleItems(dt)
     bagT = bagT - dt
     if bagT <= 0 then
       bagT = 0.2
-      camera.bagText = bagLines()
-      if crateShown and curBox ~= nil then camera.bagText = crateLines(curBox) end
+      camera.bagText = bagUi(bagLines())
+      if crateShown and curBox ~= nil then camera.bagText = bagUi(crateLines(curBox)) end
     end
   end
   updateBoost(dt)
