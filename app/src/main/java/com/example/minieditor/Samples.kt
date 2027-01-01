@@ -464,6 +464,97 @@ end
 
 -- how often you may still come back after dying: the number of the game menu (read now, not at the start of the scripts) minus the times you came back
 -- the numbers on the screen, like PUBG: the life bar, the bag, who is left and your kills (the app draws them from game.hud)
+-- ===== the screen numbers are drawn from here; the app only draws the boxes, words and shapes it is given =====
+function uiR(t, a, x, y, w, h, c, r)
+  t[#t + 1] = table.concat({ "R", a, x, y, w, h, c, r or 0 }, "|")
+end
+function uiT(t, a, x, y, size, c, align, text)
+  t[#t + 1] = table.concat({ "T", a, x, y, size, c, align, (string.gsub(tostring(text), "[|\n]", " ")) }, "|")
+end
+function uiP(t, a, x, y, scale, c, pts)
+  t[#t + 1] = table.concat({ "P", a, x, y, scale, c, pts }, "|")
+end
+
+function drawHud(h)
+  local t = {}
+  local white, yellow, dark = "FFFFFFFF", "FFFFD54F", "99000000"
+  -- who is left, and your kills
+  uiR(t, "0,0", 10, 12, 150, 30, dark, 4)
+  uiT(t, "0,0", 18, 33, 15, white, "L", "Remaining  " .. math.floor(h.remaining or 0))
+  uiR(t, "0,0", 168, 12, 170, 30, dark, 4)
+  uiT(t, "0,0", 176, 33, 15, white, "L", "Eliminations  " .. math.floor(h.kills or 0))
+  -- life and boost
+  local k = math.max(0, math.min(1, (h.hp or 0) / 100))
+  local col = white
+  if k < 0.25 then col = (math.floor(time * 4) % 2 == 0) and "FFFF3B30" or "88FF3B30" elseif k < 0.5 then col = "FFFFA726" end
+  uiR(t, "50,100", -123, -33, 306, 20, dark, 8)
+  if k > 0 then uiR(t, "50,100", -120, -30, math.floor(300 * k), 14, col, 6) end
+  if (h.boost or 0) > 0 then uiR(t, "50,100", -120, -31, math.floor(3 * math.min(100, h.boost)), 5, "FF4FC3F7", 3) end
+  uiR(t, "50,100", -142, -24.5, 12, 3, white)
+  uiR(t, "50,100", -137.5, -29, 3, 12, white)
+  uiT(t, "50,100", 190, -16, 15, white, "L", math.max(0, math.floor(h.hp or 0)))
+  -- heal and grenade counts
+  uiT(t, "31,73", 0, 0, 16, white, "C", (h.healName or "") .. " x" .. math.floor(h.meds or 0))
+  uiT(t, "69,73", 0, 0, 16, white, "C", (h.nadeName or "") .. " x" .. math.floor(h.nades or 0))
+  -- the two gun boxes, they follow the buttons Gun1 and Gun2
+  for i = 1, 2 do
+    local a = "@Gun" .. i .. ":" .. (i == 1 and 46 or 54) .. ",83"
+    local active = h.cur == i
+    uiR(t, a, -64, -40, 128, 80, "88000000")
+    if active then
+      uiR(t, a, -64, -40, 128, 3, "FFF2B722")
+      uiR(t, a, -64, 37, 128, 3, "FFF2B722")
+    end
+    local shape = h["shape" .. i]
+    if shape ~= nil and shape ~= "" then
+      uiP(t, a, -58, -34, 1.15, active and white or "FFA8ADB3", shape)
+      uiT(t, a, 0, 33, 15, active and white or "FFA8ADB3", "C", string.match(h["slot" .. i] or "", "%d+/%d+") or "")
+    end
+  end
+  if h.mode ~= nil and h.mode ~= "" then
+    uiR(t, "@GunMode:50,74", -54, -20, 108, 40, "AA000000")
+    uiT(t, "@GunMode:50,74", 0, 6, 17, white, "C", h.mode)
+  end
+  -- the list of the ^ arrow, going up
+  if h.pick ~= nil and h.pick ~= "" then
+    local a = (h.pick == "H" and "31" or "69") .. ",68"
+    local rows = {}
+    for row in string.gmatch(h.list or "", "[^\n]+") do rows[#rows + 1] = row end
+    for i, row in ipairs(rows) do
+      local y = -(#rows - i) * 30
+      uiR(t, a, -60, y - 21, 120, 28, dark)
+      uiT(t, a, 0, y, 16, string.sub(row, 1, 1) == ">" and yellow or white, "C", row)
+    end
+  end
+  -- kill messages
+  if h.feed ~= nil and h.feed ~= "" then
+    uiR(t, "0,40", 8, 0, 20 + 8 * #h.feed, 30, dark)
+    uiT(t, "0,40", 18, 21, 16, white, "L", h.feed)
+  end
+  -- helmet and vest: level and what is left
+  for i, key in ipairs({ "helmet", "vest" }) do
+    local a, x = "12,100", (i - 1) * 52
+    local lvl, dur = h[key] or 0, h[key .. "Dur"] or 0
+    local c = lvl > 0 and white or "55FFFFFF"
+    uiR(t, a, x, -47, 46, 48, dark, 6)
+    if key == "helmet" then
+      uiP(t, a, x, -47, 1, c, "9,23,12,12,20,7,28,8,35,13,37,22,37,31,27,31,24,23")
+    else
+      uiP(t, a, x, -47, 1, c, "13,6,19,6,23,13,27,6,33,6,33,14,38,18,35,36,11,36,8,18,13,14")
+    end
+    if lvl > 0 then
+      uiT(t, a, x + 43, -10, 14, yellow, "R", lvl)
+      uiR(t, a, x + 5, -6, math.floor(36 * math.max(0, math.min(100, dur)) / 100), 4, dur > 30 and white or "FFFF3B30")
+    end
+  end
+  -- the bag with its count
+  uiR(t, "7,100", 0, -36, 30, 32, "CC3A3F44", 8)
+  uiR(t, "7,100", 6, -44, 18, 14, "CC3A3F44", 7)
+  uiR(t, "7,100", 5, -20, 20, 12, "FF8A949E", 4)
+  uiT(t, "7,100", 15, -52, 15, white, "C", math.floor(h.bag or 0))
+  return table.concat(t, "\n")
+end
+
 function publishHud()
   self.houses = HOUSES      -- the soldiers read these to find doors and stairs
   self.stairs = STAIRS
@@ -562,6 +653,7 @@ function publishHud()
     if v > 0 then bagN = bagN + math.ceil(v / 30) end
   end
   h.bag = bagN
+  h.ui = drawHud(h)
 end
 
 -- the numbers of the object "Game Rules" (game.cfg) are used when they are there
