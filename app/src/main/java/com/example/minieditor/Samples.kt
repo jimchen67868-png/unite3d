@@ -9172,20 +9172,7 @@ function puppetUpdate(dt)
   self.rx = self.rx + (leanTo - self.rx) * math.min(1, dt * 6)
 end
 
--- a soldier far away thinks only every third frame (with the time added up): that costs much less
 function update(dt)
-  skipDt = (skipDt or 0) + dt
-  skipN = (skipN or 0) + 1
-  if skipN < 3 and player ~= nil and not self.dead and not (net ~= nil and net.active) then
-    local dx, dz = self.x - player.x, self.z - player.z
-    if dx * dx + dz * dz > 55 * 55 then return end
-  end
-  local d = math.min(skipDt, 0.25)
-  skipDt, skipN = 0, 0
-  soldierUpdate(d)
-end
-
-function soldierUpdate(dt)
   if game ~= nil and game.puppet then
     puppetUpdate(dt)
     return
