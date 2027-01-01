@@ -268,6 +268,26 @@ function update(dt)
 end
 """
 
+    /** A new object goes beside the selected one; with nothing (or something huge) selected, to the middle of the view. */
+    private fun <T> placed(make: () -> T): T {
+        val near = scene.selected?.takeIf { it in scene.objects && !it.shape.isScreen && !it.shape.isLight && it.sx <= 30f && it.sz <= 30f }
+        val had = scene.objects.toHashSet()
+        val result = make()
+        val fresh = scene.objects.filter { it !in had }
+        val o = fresh.singleOrNull() ?: return result
+        if (o.shape.isScreen || o.shape == Shape.SUN) return result
+        if (near != null) {
+            o.x = near.x + near.sx / 2f + o.sx / 2f + 0.2f
+            o.z = near.z
+            o.y = near.y - near.sy / 2f + o.sy / 2f      // standing on the same level
+        } else {
+            o.x = editor.renderer.target[0]
+            o.z = editor.renderer.target[2]
+            o.y = maxOf(o.y, editor.renderer.target[1])
+        }
+        return result
+    }
+
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
     /** True if the window point is on the stick or a button, so that finger is not used to look around. */
@@ -486,9 +506,9 @@ end
                 LinearLayout(this@MainActivity).apply {
                     orientation = LinearLayout.VERTICAL
                     addView(row(
-                        btn("+Cube", true) { scene.add(Shape.CUBE); editor.refresh() },
-                        btn("+Pyramid", true) { scene.add(Shape.PYRAMID); editor.refresh() },
-                        btn("+Sphere", true) { scene.add(Shape.SPHERE); editor.refresh() },
+                        btn("+Cube", true) { placed { scene.add(Shape.CUBE) }; editor.refresh() },
+                        btn("+Pyramid", true) { placed { scene.add(Shape.PYRAMID) }; editor.refresh() },
+                        btn("+Sphere", true) { placed { scene.add(Shape.SPHERE) }; editor.refresh() },
                         buildButton,
                         importButton
                     ))
@@ -497,19 +517,19 @@ end
                         btn("Find...", true) { showAddSearch() },
                         btn("+Stick", true) { if (scene.addJoystick() == null) toast("Joystick already added") else editor.refresh() },
                         btn("+Button", true) { scene.addButton(); editor.refresh() },
-                        btn("+Light", true) { if (scene.addLight(Shape.LIGHT) == null) toast("Max 4 point lights") else editor.refresh() },
-                        btn("+Sun", true) { if (scene.addLight(Shape.SUN) == null) toast("Sun already added") else editor.refresh() },
-                        btn("+Block", true) { scene.addBlock(); editor.refresh() },
+                        btn("+Light", true) { if (placed { scene.addLight(Shape.LIGHT) } == null) toast("Max 4 point lights") else editor.refresh() },
+                        btn("+Sun", true) { if (placed { scene.addLight(Shape.SUN) } == null) toast("Sun already added") else editor.refresh() },
+                        btn("+Block", true) { placed { scene.addBlock() }; editor.refresh() },
                         btn("+Camera", true) { if (scene.addCamera() == null) toast("Camera already added") else editor.refresh() },
                         btn("+Terrain", true) { scene.addTerrain(); editor.refresh() },
-                        btn("+Bone", true) { scene.addBone(); editor.refresh() },
+                        btn("+Bone", true) { placed { scene.addBone() }; editor.refresh() },
                         btn("+Water", true) { scene.addWater(); editor.refresh() },
-                        btn("+Mirror", true) { scene.addMirror(); editor.refresh() },
-                        btn("+Tree", true) { scene.addTree(0); editor.refresh() },
-                        btn("+Pine", true) { scene.addTree(1); editor.refresh() },
-                        btn("+Grass", true) { scene.addGrass(); editor.refresh() },
-                        btn("+Fire", true) { scene.addFire(); editor.refresh() },
-                        btn("+Smoke", true) { scene.addSmoke(); editor.refresh() }
+                        btn("+Mirror", true) { placed { scene.addMirror() }; editor.refresh() },
+                        btn("+Tree", true) { placed { scene.addTree(0) }; editor.refresh() },
+                        btn("+Pine", true) { placed { scene.addTree(1) }; editor.refresh() },
+                        btn("+Grass", true) { placed { scene.addGrass() }; editor.refresh() },
+                        btn("+Fire", true) { placed { scene.addFire() }; editor.refresh() },
+                        btn("+Smoke", true) { placed { scene.addSmoke() }; editor.refresh() }
                     ))
                 },
                 // 3 Edit
@@ -3150,7 +3170,7 @@ end
                 File(modelsDir(), key).writeBytes(bytes)
                 modelCache[key] = md
                 runOnUiThread {
-                    scene.add(Shape.MODEL, md, display.substringBeforeLast('.'))
+                    placed { scene.add(Shape.MODEL, md, display.substringBeforeLast('.')) }
                     editor.refresh()
                 }
             } catch (e: Throwable) {
@@ -3397,9 +3417,9 @@ end
     private fun addCatalog(): List<AddItem> {
         val l = ArrayList<AddItem>()
         fun a(name: String, group: String, words: String, run: () -> Unit) { l.add(AddItem(name, group, words, run)) }
-        a("Cube", "Basic", "box block square") { scene.add(Shape.CUBE); editor.refresh() }
-        a("Pyramid", "Basic", "cone point roof") { scene.add(Shape.PYRAMID); editor.refresh() }
-        a("Sphere", "Basic", "ball round globe") { scene.add(Shape.SPHERE); editor.refresh() }
+        a("Cube", "Basic", "box block square") { placed { scene.add(Shape.CUBE) }; editor.refresh() }
+        a("Pyramid", "Basic", "cone point roof") { placed { scene.add(Shape.PYRAMID) }; editor.refresh() }
+        a("Sphere", "Basic", "ball round globe") { placed { scene.add(Shape.SPHERE) }; editor.refresh() }
         a("Joystick (stick)", "Controls", "stick move control touch") { if (scene.addJoystick() == null) toast("Joystick already added") else editor.refresh() }
         a("Button", "Controls", "touch tap fire jump control") { scene.addButton(); editor.refresh() }
         a("Crosshair (aiming mark)", "Controls", "aim aiming crosshair sight dot shooter") {
@@ -3411,19 +3431,19 @@ end
             scene.addButton()?.let { it.name = "Settings"; it.x = 94f; it.y = 8f; it.sx = 0.6f }
             editor.refresh()
         }
-        a("Light (point light)", "Lights", "lamp bulb glow") { if (scene.addLight(Shape.LIGHT) == null) toast("Max 4 point lights") else editor.refresh() }
-        a("Sun", "Lights", "sunlight day shadow") { if (scene.addLight(Shape.SUN) == null) toast("Sun already added") else editor.refresh() }
-        a("Block (physics block)", "Basic", "solid wall brick") { scene.addBlock(); editor.refresh() }
+        a("Light (point light)", "Lights", "lamp bulb glow") { if (placed { scene.addLight(Shape.LIGHT) } == null) toast("Max 4 point lights") else editor.refresh() }
+        a("Sun", "Lights", "sunlight day shadow") { if (placed { scene.addLight(Shape.SUN) } == null) toast("Sun already added") else editor.refresh() }
+        a("Block (physics block)", "Basic", "solid wall brick") { placed { scene.addBlock() }; editor.refresh() }
         a("Camera", "Scene", "view game camera") { if (scene.addCamera() == null) toast("Camera already added") else editor.refresh() }
         a("Terrain", "Scene", "ground hills land map height") { scene.addTerrain(); editor.refresh() }
-        a("Bone", "Scene", "joint group attach rig skeleton") { scene.addBone(); editor.refresh() }
+        a("Bone", "Scene", "joint group attach rig skeleton") { placed { scene.addBone() }; editor.refresh() }
         a("Water", "Scene", "sea lake river ocean waves") { scene.addWater(); editor.refresh() }
-        a("Mirror", "Scene", "reflection glass") { scene.addMirror(); editor.refresh() }
-        a("Tree", "Nature", "oak plant wood forest leaves") { scene.addTree(0); editor.refresh() }
-        a("Pine", "Nature", "fir tree plant forest conifer") { scene.addTree(1); editor.refresh() }
-        a("Grass", "Nature", "plant meadow lawn field") { scene.addGrass(); editor.refresh() }
-        a("Fire", "Effects", "flame burn campfire") { scene.addFire(); editor.refresh() }
-        a("Smoke", "Effects", "cloud steam fog") { scene.addSmoke(); editor.refresh() }
+        a("Mirror", "Scene", "reflection glass") { placed { scene.addMirror() }; editor.refresh() }
+        a("Tree", "Nature", "oak plant wood forest leaves") { placed { scene.addTree(0) }; editor.refresh() }
+        a("Pine", "Nature", "fir tree plant forest conifer") { placed { scene.addTree(1) }; editor.refresh() }
+        a("Grass", "Nature", "plant meadow lawn field") { placed { scene.addGrass() }; editor.refresh() }
+        a("Fire", "Effects", "flame burn campfire") { placed { scene.addFire() }; editor.refresh() }
+        a("Smoke", "Effects", "cloud steam fog") { placed { scene.addSmoke() }; editor.refresh() }
         for ((cat, items) in Builder.categories) for (item in items) {
             a(item.name, "Build: " + cat, "build ready made complex") { buildAtTarget(item) }
         }
