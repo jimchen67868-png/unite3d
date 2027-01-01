@@ -39,8 +39,7 @@ object GameSettings {
     /** control name -> x (% of the screen width), y (% of the height), size factor */
     val layout = HashMap<String, FloatArray>()
 
-    /** Second copies of buttons that the player added (Settings > controls). The copy of "Fire" is the button "Fire+". */
-    val EXTRA = listOf("Fire", "Jump", "Aim", "Crouch")
+    /** Second copies of buttons that the player added. The copy of the button "X" is the button "X+". */
     val extras = HashSet<String>()
 
     /** Like PUBG: near loot, the things you have room for are picked up by themselves, one at a time. */
@@ -76,7 +75,7 @@ object GameSettings {
         killGoal = sp.getInt("killGoalN", 0).coerceIn(0, 9999)
         autoPickup = sp.getBoolean("autoPickup", false)
         extras.clear()
-        extras.addAll((sp.getString("extras", "") ?: "").split(",").filter { it in EXTRA })
+        extras.addAll((sp.getString("extras", "") ?: "").split(",").filter { it.isNotEmpty() })
         layout.clear()
         val text = sp.getString("layout", "") ?: ""
         for (part in text.split(";")) {

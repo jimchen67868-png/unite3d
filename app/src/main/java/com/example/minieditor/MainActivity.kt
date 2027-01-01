@@ -1405,17 +1405,20 @@ end
     }
 
     /** Reads the on-screen buttons. A button named "Jump" also feeds input.jump / input.jumpPressed. */
-    /** Puts the player's extra buttons ("Fire+" ...) into the scene, or takes them out. */
+    /** Puts the player's second buttons ("X+") into the scene, or takes them out. Any button can have one. */
     private fun syncExtraButtons() {
-        val places = mapOf("Fire" to (8f to 48f), "Jump" to (85f to 35f), "Aim" to (66f to 48f), "Crouch" to (77f to 75f))
-        for (base in GameSettings.EXTRA) {
+        for (copy in scene.objects.filter { it.shape == Shape.BUTTON && it.name.endsWith("+") })
+            if (copy.name.removeSuffix("+") !in GameSettings.extras) scene.objects.remove(copy)
+        for (base in GameSettings.extras) {
+            val from = scene.objects.firstOrNull { it.shape == Shape.BUTTON && it.name == base } ?: continue
             val copy = scene.objects.firstOrNull { it.shape == Shape.BUTTON && it.name == "$base+" }
-            if (base !in GameSettings.extras) {
-                if (copy != null) scene.objects.remove(copy)
-            } else if (copy == null) {
-                val from = scene.objects.firstOrNull { it.shape == Shape.BUTTON && it.name == base } ?: continue
-                scene.addButton()?.let { it.name = "$base+"; it.x = places.getValue(base).first; it.y = places.getValue(base).second; it.sx = from.sx }
-            }
+                ?: scene.addButton()?.also {
+                    it.name = "$base+"
+                    it.x = if (from.x > 20f) from.x - 14f else from.x + 14f
+                    it.y = (from.y - 14f).coerceAtLeast(6f)
+                    it.sx = from.sx
+                } ?: continue
+            copy.opacity = from.opacity      // hidden when the script hides the first one
         }
     }
 
@@ -2850,7 +2853,7 @@ end
             } else {
                 v.visibility = if (!playing || bs[i].opacity > 0.05f || GameSettings.layoutMode) View.VISIBLE else View.GONE
                 v.interactive = playing && !GameSettings.layoutMode
-                v.alpha = if (!playing) 0.45f else if (v.label.startsWith("GUN", true)) 0f else GameSettings.btnOpacity
+                v.alpha = if (!playing) 0.45f else if (bs[i].opacity < 0.5f) 0f else GameSettings.btnOpacity
                 v.label = bs[i].name.uppercase().take(10)
                 placeControl(v, bs[i], 90)
             }

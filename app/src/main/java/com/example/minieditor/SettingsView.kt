@@ -428,13 +428,13 @@ class SettingsView(ctx: Context) : View(ctx) {
     }
 
     /** the button that is chosen, without the "+" of a second one */
-    private fun copyBase(): String? = selName?.let { n -> GameSettings.EXTRA.firstOrNull { it.equals(n.removeSuffix("+"), true) } }
+    private fun copyBase(): String? = selName?.removeSuffix("+")
 
     /** adds a second copy of the chosen button, or takes the second one away */
     private fun toggleCopy() {
         val b = copyBase()
         if (b == null) {
-            android.widget.Toast.makeText(context, "Tap Fire, Jump, Aim or Crouch first", android.widget.Toast.LENGTH_SHORT).show()
+            android.widget.Toast.makeText(context, "Tap a button first", android.widget.Toast.LENGTH_SHORT).show()
             return
         }
         if (b in GameSettings.extras) {
