@@ -783,7 +783,7 @@ class ScriptEngine(private val scene: Scene, private val log: (String) -> Unit) 
         var maxHalf = 0f
         for (i in 0 until n) {
             val o = cols[i]
-            if (o.sx > 120f || o.sz > 120f) big.add(i) else {
+            if (o.sx > 16f) big.add(i) else {      // one very wide thing in the sorted list would make every search wide
                 idxList.add(i)
                 if (0.5f * o.sx > maxHalf) maxHalf = 0.5f * o.sx
             }

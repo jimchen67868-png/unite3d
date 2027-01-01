@@ -555,6 +555,8 @@ function drawHud(h)
   return table.concat(t, "\n")
 end
 
+uiNext = 0
+
 function publishHud()
   self.houses = HOUSES      -- the soldiers read these to find doors and stairs
   self.stairs = STAIRS
@@ -653,7 +655,10 @@ function publishHud()
     if v > 0 then bagN = bagN + math.ceil(v / 30) end
   end
   h.bag = bagN
-  h.ui = drawHud(h)
+  if time >= uiNext then      -- building the screen text costs time: five times a second is enough
+    uiNext = time + 0.2
+    h.ui = drawHud(h)
+  end
 end
 
 -- the numbers of the object "Game Rules" (game.cfg) are used when they are there
