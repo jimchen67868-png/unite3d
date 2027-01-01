@@ -498,16 +498,16 @@ function drawHud(h)
   uiT(t, "69,73", 0, 0, 16, white, "C", (h.nadeName or "") .. " x" .. math.floor(h.nades or 0))
   -- the two gun boxes, they follow the buttons Gun1 and Gun2
   for i = 1, 2 do
-    local a = "@Gun" .. i .. ":" .. (i == 1 and 46 or 54) .. ",83"
+    local a = "@Gun" .. i .. ":" .. (i == 1 and 42 or 58) .. ",83"
     local active = h.cur == i
-    uiR(t, a, -64, -40, 128, 80, "88000000")
+    uiR(t, a, -56, -40, 112, 80, "88000000")
     if active then
-      uiR(t, a, -64, -40, 128, 3, "FFF2B722")
-      uiR(t, a, -64, 37, 128, 3, "FFF2B722")
+      uiR(t, a, -56, -40, 112, 3, "FFF2B722")
+      uiR(t, a, -56, 37, 112, 3, "FFF2B722")
     end
     local shape = h["shape" .. i]
     if shape ~= nil and shape ~= "" then
-      uiP(t, a, -58, -34, 1.15, active and white or "FFA8ADB3", shape)
+      uiP(t, a, -50, -32, 1.0, active and white or "FFA8ADB3", shape)
       uiT(t, a, 0, 33, 15, active and white or "FFA8ADB3", "C", string.match(h["slot" .. i] or "", "%d+/%d+") or "")
     end
   end
@@ -13628,8 +13628,8 @@ end
         scene.addButton()?.let { it.name = "Heal"; it.x = 31f; it.y = 91f; it.sx = 0.7f }
         scene.addButton()?.let { it.name = "Bag"; it.x = 7f; it.y = 88f; it.sx = 0.8f }
         scene.addButton()?.let { it.name = "Run"; it.x = 18f; it.y = 34f; it.sx = 0.9f }
-        scene.addButton()?.let { it.name = "Gun1"; it.x = 46f; it.y = 83f; it.sx = 0.6f }
-        scene.addButton()?.let { it.name = "Gun2"; it.x = 54f; it.y = 83f; it.sx = 0.6f }
+        scene.addButton()?.let { it.name = "Gun1"; it.x = 42f; it.y = 83f; it.sx = 0.6f }
+        scene.addButton()?.let { it.name = "Gun2"; it.x = 58f; it.y = 83f; it.sx = 0.6f }
         scene.addButton()?.let { it.name = "Crouch"; it.x = 85f; it.y = 89f; it.sx = 0.8f }
         scene.addButton()?.let { it.name = "Prone"; it.x = 93f; it.y = 89f; it.sx = 0.8f }
         Rig.apply(scene)
