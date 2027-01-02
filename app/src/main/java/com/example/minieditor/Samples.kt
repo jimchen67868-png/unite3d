@@ -577,6 +577,7 @@ uiNext = 0
 
 function publishHud()
   self.houses = HOUSES      -- the soldiers read these to find doors and stairs
+  self.trees = TREES
   self.stairs = STAIRS
   if game == nil then return end
   if cfgv("hud", true) == false then
@@ -8637,6 +8638,17 @@ end
 -- true when no wall is between the two points (the first and last bit of the line are left out: the ends may touch a wall)
 function lineClear(x0, y0, z0, x1, y1, z1)
   local dx, dy, dz = x1 - x0, y1 - y0, z1 - z0
+  -- a tree trunk in the way stops the shot
+  local len2 = dx * dx + dz * dz
+  if len2 > 1 and player ~= nil then
+    for _, t in ipairs(player.trees or {}) do
+      local k = ((t[1] - x0) * dx + (t[2] - z0) * dz) / len2
+      if k > 0.02 and k < 0.98 then
+        local px, pz = x0 + dx * k - t[1], z0 + dz * k - t[2]
+        if px * px + pz * pz < t[4] * t[4] and y0 + dy * k < t[3] + t[5] then return false end
+      end
+    end
+  end
   -- a hill in the way stops the shot: look at the ground every 1.5 m along the line
   local steps = math.floor(math.sqrt(dx * dx + dz * dz) / 1.5)
   for i = 1, steps do
@@ -13805,7 +13817,7 @@ end
             val tr = scene.addTree(ttype)
             val k = 0.8f + rnd.nextFloat() * 0.6f
             tr.x = tx; tr.z = tz; tr.y = th - 0.05f
-            tr.sx = 2f * k; tr.sy = 3.4f * k; tr.sz = 2f * k
+            tr.sx = 3.4f * k; tr.sy = 6f * k; tr.sz = 3.4f * k      // big trees: the trunk is cover
             tr.ry = rnd.nextFloat() * 360f
             trees++
             val trR = (if (ttype == 1) 0.06f else 0.09f) * tr.sx + 0.06f
