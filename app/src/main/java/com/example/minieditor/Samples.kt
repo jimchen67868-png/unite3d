@@ -4939,6 +4939,12 @@ end
 -- true when no wall is between the two points (the first and last bit of the line are left out: the ends may touch a wall)
 function lineClear(x0, y0, z0, x1, y1, z1)
   local dx, dy, dz = x1 - x0, y1 - y0, z1 - z0
+  -- a hill in the way stops the shot: look at the ground every 1.5 m along the line
+  local steps = math.floor(math.sqrt(dx * dx + dz * dz) / 1.5)
+  for i = 1, steps do
+    local k = i / (steps + 1)
+    if groundHeight(x0 + dx * k, z0 + dz * k) > y0 + dy * k then return false end
+  end
   return segWallT(x0 + dx * 0.03, y0 + dy * 0.03, z0 + dz * 0.03, x1 - dx * 0.03, y1 - dy * 0.03, z1 - dz * 0.03) == nil
 end
 
@@ -8604,6 +8610,12 @@ end
 -- true when no wall is between the two points (the first and last bit of the line are left out: the ends may touch a wall)
 function lineClear(x0, y0, z0, x1, y1, z1)
   local dx, dy, dz = x1 - x0, y1 - y0, z1 - z0
+  -- a hill in the way stops the shot: look at the ground every 1.5 m along the line
+  local steps = math.floor(math.sqrt(dx * dx + dz * dz) / 1.5)
+  for i = 1, steps do
+    local k = i / (steps + 1)
+    if groundHeight(x0 + dx * k, z0 + dz * k) > y0 + dy * k then return false end
+  end
   return segWallT(x0 + dx * 0.03, y0 + dy * 0.03, z0 + dz * 0.03, x1 - dx * 0.03, y1 - dy * 0.03, z1 - dz * 0.03) == nil
 end
 
@@ -8861,7 +8873,8 @@ end
 function tryNade(d, dx, dz)
   if ng <= 0 or nadeT > 0 or swimming then return end
   if d < 10 or d > 26 then return end
-  if not lineClear(self.x, self.y + 1.2, self.z, (foe or player).x, (foe or player).y + 1.2, (foe or player).z) then return end
+  local who = foe or player
+  if not lineClear(self.x, self.y + self.sy * 0.35, self.z, who.x, who.y + who.sy * 0.35, who.z) then return end      -- from his eyes to your head, not over it
   local ok, o = pcall(spawn, "sphere", self.x, self.y + 1.1, self.z)
   if not ok then return end
   o.sx = 0.22
