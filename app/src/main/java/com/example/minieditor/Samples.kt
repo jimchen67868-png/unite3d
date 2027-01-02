@@ -560,6 +560,11 @@ function drawHud(h)
       uiR(t, a, x + 5, -6, math.floor(36 * math.max(0, math.min(100, dur)) / 100), 4, dur > 30 and white or "FFFF3B30")
     end
   end
+  if h.useText ~= nil and h.useText ~= "" then      -- the medicine in use
+    uiR(t, "50,62", -110, 0, 220, 16, dark, 6)
+    uiR(t, "50,62", -108, 2, math.floor(216 * math.max(0, math.min(1, h.use))), 12, "FF66BB6A", 5)
+    uiT(t, "50,62", 0, -8, 18, white, "C", h.useText)
+  end
   -- the bag with its count
   uiR(t, "7,100", 0, -36, 30, 32, "CC3A3F44", 8)
   uiR(t, "7,100", 6, -44, 18, 14, "CC3A3F44", 7)
@@ -586,6 +591,14 @@ function publishHud()
   h.hp = self.hp
   if self.dead then h.hp = 0 end
   h.boost = boost or 0
+  h.use, h.useText = 0, ""
+  if useT > 0 then
+    h.use = 1 - useT / useMax
+    h.useText = useName .. "  " .. math.ceil(useT) .. " s"
+  elseif painT > 0 then
+    h.use = 1 - painT / 6
+    h.useText = "Painkiller  " .. math.ceil(painT) .. " s"
+  end
   h.meds = medkits
   local healNames, healCounts = healItems()
   h.healName = healNames[healType]
@@ -1514,10 +1527,12 @@ function useMedkit()
   elseif self.hp >= 100 then
     log("Your health is full")
   else
+    startUse(8, "Medkit", function()
     medkits = medkits - 1
     self.hp = 100
     playSound("pickup", 0.8)
     log("Medkit used: full health.  Medkits left: " .. medkits)
+    end)
   end
 end
 
@@ -3157,8 +3172,9 @@ function usePainkiller()
   if painT > 0 then log("You are already taking a painkiller") return end
   if painkillers <= 0 then log("No painkiller in the bag") return end
   if boost >= 100 then log("Your boost is full") return end
-  painT = 3
-  log("Taking a painkiller... (3 seconds)")
+  if useT > 0 then log("You are busy with something else") return end
+  painT = 6
+  log("Taking a painkiller... (6 seconds)")
 end
 
 function updateBoost(dt)
@@ -3237,6 +3253,28 @@ function cycleHeal()
   playSound("pin", 0.3, 1.5)
 end
 
+-- medicine takes time, like PUBG: a shot or a jump stops it, and nothing is used up then
+useT = 0
+useMax = 1
+useName = ""
+useDone = nil
+
+function startUse(seconds, name, done)
+  if useT > 0 or painT > 0 then log("You are already using something") return end
+  useT, useMax, useName, useDone = seconds, seconds, name, done
+end
+
+function updateUse(dt)
+  if useT <= 0 then return end
+  if self.dead or input.buttonsPressed["Fire"] or input.buttonsPressed["Jump"] then
+    useT = 0
+    log(useName .. " stopped")
+    return
+  end
+  useT = useT - dt
+  if useT <= 0 then useDone() end
+end
+
 function healItems()
   return { "Med", "FirstAid", "Bandage", "Pain", "Energy" }, { medkits, aids or 0, bandages or 0, painkillers, drinks or 0 }
 end
@@ -3244,25 +3282,31 @@ end
 function useBandage()
   if (bandages or 0) <= 0 then log("No bandage in the bag") return end
   if self.hp >= 75 then log("A bandage only heals up to 75") return end
-  bandages = bandages - 1
-  self.hp = math.min(75, self.hp + 15)
-  playSound("pickup", 0.8)
+  startUse(4, "Bandage", function()
+    bandages = bandages - 1
+    self.hp = math.max(self.hp, math.min(75, self.hp + 15))
+    playSound("pickup", 0.8)
+  end)
 end
 
 function useAid()
   if (aids or 0) <= 0 then log("No first aid kit in the bag") return end
   if self.hp >= 75 then log("First aid only heals up to 75") return end
-  aids = aids - 1
-  self.hp = 75
-  playSound("pickup", 0.8)
+  startUse(6, "First aid", function()
+    aids = aids - 1
+    self.hp = math.max(self.hp, 75)
+    playSound("pickup", 0.8)
+  end)
 end
 
 function useDrink()
   if (drinks or 0) <= 0 then log("No energy drink in the bag") return end
   if boost >= 100 then log("Your boost is full") return end
-  drinks = drinks - 1
-  boost = math.min(100, boost + 40)
-  playSound("pickup", 0.8, 1.3)
+  startUse(4, "Energy drink", function()
+    drinks = drinks - 1
+    boost = math.min(100, boost + 40)
+    playSound("pickup", 0.8, 1.3)
+  end)
 end
 
 function healButton()
@@ -3974,6 +4018,7 @@ function handleItems(dt)
     end
   end
   updateBoost(dt)
+  updateUse(dt)
   processWear()
   self.nMed = medkits
   self.nGren = grenades
