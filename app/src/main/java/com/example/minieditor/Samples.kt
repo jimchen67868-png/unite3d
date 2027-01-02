@@ -6358,7 +6358,7 @@ function updateGrenades(dt)
 end
 
 -- a smoke grenade: it bursts where it is (in the air too) into a ring of smoke that spreads and slowly sinks to the ground,
--- and then keeps a wispy cloud (about 12 m wide) for 26 seconds. Few puffs: many see-through puffs make the phone slow.
+-- and then keeps a wispy cloud (about 12 m wide, thick in the middle) for 26 seconds. Few puffs: many see-through puffs make the phone slow.
 function smokeBurst(x, y, z)
   smokeList[#smokeList + 1] = { x = x, y = y + 0.3, z = z, t = 26, e = 0.5 }
   playSound("hit", 0.7, 0.5)
@@ -6366,7 +6366,7 @@ function smokeBurst(x, y, z)
   for k = 1, 12 do
     local a = a0 + k / 12 * 6.28
     local r = 1.5 + math.random() * 2
-    local o = puff(x + math.cos(a) * r, y + 0.3 + math.random() * 0.6, z + math.sin(a) * r, 0.86, 0.87, 0.9, 5 + math.random() * 2, 1.4, 7, 0.7, -0.5, 0.2)
+    local o = puff(x + math.cos(a) * r, y + 0.3 + math.random() * 0.6, z + math.sin(a) * r, 0.82, 0.83, 0.86, 6 + math.random() * 2, 1.4, 8, 1, -0.5, 0.2)
     if o ~= nil then
       o.vx = math.cos(a) * 2.2
       o.vz = math.sin(a) * 2.2
@@ -6383,9 +6383,11 @@ function updateSmoke(dt)
     local g = groundHeight(c.x, c.z)
     if c.y > g + 0.5 and not pointInWall(c.x, c.y - 0.7, c.z) then c.y = c.y - 0.7 * dt end
     if c.e <= 0 and c.t > 3 then
-      c.e = 0.45
+      c.e = 0.3
+      -- one thick puff in the middle, and one around it
+      puff(c.x + (math.random() - 0.5) * 3, c.y + math.random() * 1.5, c.z + (math.random() - 0.5) * 3, 0.8, 0.81, 0.84, 6 + math.random() * 2, 1.2, math.min(7, c.t), 1, 0.05, 0.3)
       -- the new puffs live only as long as the cloud has left, so everything is gone after 26 seconds
-      puff(c.x + (math.random() - 0.5) * 9, c.y + math.random() * 2.2, c.z + (math.random() - 0.5) * 9, 0.86, 0.87, 0.9, 5 + math.random() * 2, 1.4, math.min(7, c.t), 0.7, 0.05, 0.5)
+      puff(c.x + (math.random() - 0.5) * 9, c.y + math.random() * 2.2, c.z + (math.random() - 0.5) * 9, 0.86, 0.87, 0.9, 5 + math.random() * 2, 1.4, math.min(7, c.t), 1, 0.05, 0.5)
     end
     if c.t <= 0 then table.remove(smokeList, i) end
   end
