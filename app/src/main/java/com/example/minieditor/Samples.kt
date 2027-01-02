@@ -13859,6 +13859,44 @@ end
             treeLua.append(String.format(java.util.Locale.US, "{%.1f,%.1f,%.2f,%.2f,%.2f},", tx, tz, tr.y, trR, trH))
         }
 
+        // ---- rocks (solid cover, like a tree trunk) and bushes (you can walk in and hide) ----
+        var rocks = 0
+        var bushes = 0
+        tries = 0
+        while ((rocks < nTrees / 3 || bushes < nTrees / 3) && tries < 1500) {
+            tries++
+            val rx = (rnd.nextFloat() - 0.5f) * 0.88f * map
+            val rz = (rnd.nextFloat() - 0.5f) * 0.88f * map
+            val h = ground(rx, rz) ?: continue
+            if (h < seaY + 0.4f || h > land.sy * 0.8f) continue
+            if (houses.any { Math.hypot((it[0] - rx).toDouble(), (it[1] - rz).toDouble()) < 0.5 * maxOf(it[5], it[6]) + 6.0 }) continue
+            if (towerSpots.any { Math.hypot((it[0] - rx).toDouble(), (it[1] - (rz + 10f)).toDouble()) < 16.0 }) continue
+            if (nearRoad(rx, rz, 7f)) continue
+            if (strips.any { Math.abs(it[0] - rx) < it[2] && Math.abs(it[1] - rz) < it[3] }) continue
+            if (rocks < nTrees / 3) {
+                rocks++
+                val r = 0.8f + rnd.nextFloat() * 1.1f        // half the width
+                val tall = 1.1f + rnd.nextFloat() * 1.4f     // what stands out of the ground
+                val o = scene.add(Shape.SPHERE, null, "Rock " + rocks)
+                o.x = rx; o.z = rz; o.y = h + tall * 0.25f
+                o.sx = r * 2f; o.sy = tall * 1.5f; o.sz = r * 1.7f
+                o.ry = rnd.nextFloat() * 360f
+                val g = 0.38f + rnd.nextFloat() * 0.12f
+                o.color = floatArrayOf(g, g, g * 0.95f)
+                // the same list as the trunks: it stops you, soldiers, vehicles and bullets
+                treeLua.append(String.format(java.util.Locale.US, "{%.1f,%.1f,%.2f,%.2f,%.2f},", rx, rz, h, r * 0.85f, tall))
+            } else {
+                bushes++
+                val w = 1.4f + rnd.nextFloat() * 1.2f
+                val o = scene.add(Shape.SPHERE, null, "Bush " + bushes)
+                o.x = rx; o.z = rz; o.y = h + 0.45f
+                o.sx = w; o.sy = 1.3f; o.sz = w
+                o.color = floatArrayOf(0.22f, 0.45f + rnd.nextFloat() * 0.12f, 0.18f)
+                o.opacity = 0.85f
+                o.shadow = false
+            }
+        }
+
         // ---- loot: one medkit and one ammo box in every house, plus some outside ----
         var medN = 0
         var ammoN = 0
