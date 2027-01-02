@@ -297,8 +297,8 @@ function start()
   ammoBag = { r556 = 90, r9 = 36, g12 = 0, r762 = 25, rkt = 10 }
   -- you start with four attachments on the rifle: the 2x scope, the suppressor, the extended magazine and the vertical grip
   att = {}
-  attStash = { 0, 0, 0, 0, 0, 0 }
-  attOff = { 0, 0, 0, 0, 0, 0 }
+  attStash = { 0, 0, 0, 0, 0, 0, 0, 0 }
+  attOff = { 0, 0, 0, 0, 0, 0, 0, 0 }
   giveAttachment(2, true)
   giveAttachment(4, true)
   giveAttachment(5, true)
@@ -439,8 +439,8 @@ function giveStartKit()
   mags = { rifle = 30, rocket = WEAPONS.rocket.mag, pistol = 12 }
   ammoBag = { r556 = 90, r9 = 36, g12 = 0, r762 = 25, rkt = 10 }
   att = {}
-  attStash = { 0, 0, 0, 0, 0, 0 }
-  attOff = { 0, 0, 0, 0, 0, 0 }
+  attStash = { 0, 0, 0, 0, 0, 0, 0, 0 }
+  attOff = { 0, 0, 0, 0, 0, 0, 0, 0 }
   giveAttachment(2, true)
   giveAttachment(4, true)
   giveAttachment(5, true)
@@ -847,7 +847,7 @@ function punch()
       if d < 1.9 and math.abs(e.y - self.y) < 1.4 then
         local dot = (dx * fx + dz * fz) / math.max(d, 0.01)
         if dot > 0.55 or d < 0.7 then
-          e.hp = e.hp - 24
+          e.hp = e.hp - (hasPan and 60 or 24)      -- a frying pan hits harder than a fist
           if mpOn and not net.isHost then net.sendR("BH," .. k .. ",24") end
           e.lastAttacker = nil
           e.hitByPlayer = true
@@ -971,28 +971,33 @@ end
 
 -- ===== gun attachments: red dot, 2x and 4x scopes, a suppressor, an extended magazine, a vertical grip =====
 -- they are fitted by themselves to the gun in your hands (or to another gun that fits) when you pick them up
-ATTNAMES = { "Red dot sight", "2x scope", "4x scope", "Suppressor", "Extended magazine", "Vertical grip" }
+ATTNAMES = { "Red dot sight", "2x scope", "4x scope", "Suppressor", "Extended magazine", "Vertical grip", "6x scope", "8x scope" }
 EXTMAG = { rifle = 10, akm = 10, smg = 10, uzi = 10, pistol = 6, shotgun = 3, sks = 4, sniper = 2 }
-SCOPEADS = { 36, 24, 13 }
+SCOPEADS = { 36, 24, 13, [7] = 9, [8] = 6.5 }
 BASEW = {}
 for key, w in pairs(WEAPONS) do
   BASEW[key] = { mag = w.mag, spread = w.spread, recoil = w.recoil, vol = w.vol, ads = w.ads }
 end
 att = {}
-attStash = { 0, 0, 0, 0, 0, 0 }      -- in the bag, they are fitted by themselves to a gun that fits
-attOff = { 0, 0, 0, 0, 0, 0 }        -- taken off by you: they stay off until you put them on again
+attStash = { 0, 0, 0, 0, 0, 0, 0, 0 }      -- in the bag, they are fitted by themselves to a gun that fits
+attOff = { 0, 0, 0, 0, 0, 0, 0, 0 }        -- taken off by you: they stay off until you put them on again
 ATTB = nil
-ATTSHORT = { "DOT", "2X", "4X", "SUPP", "MAG+", "GRIP" }
-ATTCOL = { { 0.9, 0.2, 0.2 }, { 0.2, 0.8, 0.8 }, { 0.2, 0.5, 0.95 }, { 0.3, 0.3, 0.36 }, { 0.95, 0.6, 0.1 }, { 0.55, 0.38, 0.2 } }
-ATTHEX = { "E63333", "33CCCC", "3380F2", "4D4D5C", "F29919", "8C6133" }
+ATTSHORT = { "DOT", "2X", "4X", "SUPP", "MAG+", "GRIP", "6X", "8X" }
+ATTCOL = { { 0.9, 0.2, 0.2 }, { 0.2, 0.8, 0.8 }, { 0.2, 0.5, 0.95 }, { 0.3, 0.3, 0.36 }, { 0.95, 0.6, 0.1 }, { 0.55, 0.38, 0.2 }, { 0.15, 0.6, 0.3 }, { 0.5, 0.2, 0.7 } }
+ATTHEX = { "E63333", "33CCCC", "3380F2", "4D4D5C", "F29919", "8C6133", "269948", "8033B3" }
 
 -- which attachment fits which gun
 BASE = {}      -- a newer gun takes the same attachments as the gun it is built on
 
+function isSight(k)
+  return k <= 3 or k >= 7
+end
+
 function attOk(key, k)
   key = BASE[key] or key
   if key == "rocket" then return false end
-  if k <= 3 then return key == "rifle" or key == "akm" or key == "smg" or key == "uzi" or key == "sks" or key == "lmg" end
+  if k >= 7 and (key == "sniper" or BASE[key] == "sniper") then return true end
+  if isSight(k) then return key == "rifle" or key == "akm" or key == "smg" or key == "uzi" or key == "sks" or key == "lmg" end
   if k == 4 then return key ~= "shotgun" and key ~= "s686" and key ~= "lmg" end
   if k == 5 then return EXTMAG[key] ~= nil end
   if k == 6 then return key == "rifle" or key == "akm" or key == "smg" or key == "uzi" or key == "lmg" end
@@ -1002,7 +1007,7 @@ end
 function canTake(key, k)
   if not attOk(key, k) then return false end
   local a = att[key]
-  if k <= 3 then return a == nil or a.scope < k end
+  if isSight(k) then return a == nil or a.scope < k end
   if k == 4 then return a == nil or not a.supp end
   if k == 5 then return a == nil or not a.ext end
   if k == 6 then return a == nil or not a.grip end
@@ -1041,7 +1046,7 @@ function attachTo(key, k, quiet, manual)
     a = { scope = 0, supp = false, ext = false, grip = false }
     att[key] = a
   end
-  if k <= 3 then
+  if isSight(k) then
     if a.scope > 0 then
       if manual then attOff[a.scope] = attOff[a.scope] + 1 else attStash[a.scope] = attStash[a.scope] + 1 end
     end
@@ -1087,7 +1092,7 @@ end
 function attOn(key, k)
   local a = att[key]
   if a == nil then return false end
-  if k <= 3 then return a.scope == k end
+  if isSight(k) then return a.scope == k end
   if k == 4 then return a.supp end
   if k == 5 then return a.ext end
   return a.grip
@@ -1107,7 +1112,7 @@ end
 function unequipAtt(key, k, quiet)
   local a = att[key]
   if a == nil or not attOn(key, k) then return false end
-  if k <= 3 then a.scope = 0 elseif k == 4 then a.supp = false elseif k == 5 then a.ext = false else a.grip = false end
+  if isSight(k) then a.scope = 0 elseif k == 4 then a.supp = false elseif k == 5 then a.ext = false else a.grip = false end
   attOff[k] = attOff[k] + 1
   applyAtt(key)
   trimMag(key)
@@ -1497,7 +1502,7 @@ function collectLoot()
       end
     end
   end
-  for k = 1, 6 do
+  for k = 1, 8 do
     local f = "addAtt" .. k
     if (self[f] or 0) > 0 then
       self[f] = 0
@@ -3275,6 +3280,49 @@ function updateUse(dt)
   if useT <= 0 then useDone() end
 end
 
+hasAdr, hasBino, hasPan, packLvl, binoOn = false, false, false, 0, false
+
+function useAdrenaline()
+  if not hasAdr then log("No adrenaline in the bag") return end
+  startUse(6, "Adrenaline", function()
+    hasAdr = false
+    boost = 100
+    self.hp = math.min(100, self.hp + 30)
+    playSound("pickup", 0.8, 1.5)
+  end)
+end
+
+-- a bigger backpack carries more of everything
+function wearPack(level)
+  local more = level - packLvl
+  if more <= 0 then return end
+  packLvl = level
+  MAXMED, MAXGREN, MAXPAIN = MAXMED + more, MAXGREN + more, MAXPAIN + more
+  MAXBAND, MAXAID, MAXDRINK = MAXBAND + 5 * more, MAXAID + more, MAXDRINK + more
+  for k, v in pairs(AMMOCAP) do AMMOCAP[k] = math.floor(v * (1 + 0.25 * more)) end
+  log("Backpack level " .. level)
+end
+
+function updateExtras()
+  for level = 1, 3 do
+    if self["addPack" .. level] ~= nil then wearPack(level); self["addPack" .. level] = nil end
+  end
+  if self.addAdr ~= nil then hasAdr = true; self.addAdr = nil end
+  if self.addPan ~= nil then hasPan = true; self.addPan = nil end
+  if self.addBino ~= nil then hasBino = true; self.addBino = nil end
+  local b = find("Bino")
+  if b ~= nil then b.opacity = hasBino and 1 or 0 end
+  if hasBino and input.buttonsPressed["Bino"] then
+    binoOn = not binoOn
+    if not binoOn then camera.fov = 50 end
+  end
+  if self.dead or input.buttonsPressed["Fire"] or input.buttonsPressed["Aim"] then
+    if binoOn then camera.fov = 50 end
+    binoOn = false
+  end
+  if binoOn then camera.fov = 10 end
+end
+
 function healItems()
   return { "Med", "FirstAid", "Bandage", "Pain", "Energy" }, { medkits, aids or 0, bandages or 0, painkillers, drinks or 0 }
 end
@@ -3413,7 +3461,7 @@ function bagLines()
       if i == cur then a = 1 end
       -- also: the gun's key, the attachments on it, and the ones that fit it
       local on, fit = "", ""
-      for n = 1, 6 do
+      for n = 1, 8 do
         if attOn(k, n) then on = on .. n end
         if attOk(k, n) then fit = fit .. n end
       end
@@ -3449,7 +3497,7 @@ function bagLines()
   end
   local curKey = nil
   if slots ~= nil and not unarmed then curKey = slots[cur] end
-  for k = 1, 6 do
+  for k = 1, 8 do
     local on, fits = 0, 0
     if curKey ~= nil then
       if attOn(curKey, k) then on = 1 end
@@ -3458,7 +3506,10 @@ function bagLines()
     t[#t + 1] = "T|" .. ATTSHORT[k] .. "|" .. on .. "|" .. stashTotal(k) .. "|" .. fits .. "|" .. ATTHEX[k]
   end
   used = used + grenades * 4 + medkits * 6 + flashes * 4 + painkillers * 3
-  t[#t + 1] = "C|" .. used .. "|200"
+  if hasAdr then t[#t + 1] = "X|Adrenaline|1|adr" end
+  if hasBino then t[#t + 1] = "X|Binoculars|1|" end
+  if hasPan then t[#t + 1] = "X|Frying pan|1|" end
+  t[#t + 1] = "C|" .. used .. "|" .. (200 + 50 * (packLvl or 0))
   return table.concat(t, "\n")
 end
 
@@ -3551,7 +3602,8 @@ function mapKind(it)
   if ammo[f] ~= nil then return "ammo", ammo[f], nil, AMMONAMES[ammo[f]], it.n end
   local simple = { addMed = { "med", "Medkit" }, addGren = { "gren", "Frag Grenade" }, addPain = { "pain", "Painkiller" },
     addFlash = { "flash", "Flash Grenade" },
-    addBand = { "band", "Bandage" }, addAid = { "aid", "First Aid" }, addDrink = { "drink", "Energy Drink" }, addSmoke = { "smoke", "Smoke Grenade" }, addFire = { "fire", "Fire Bottle" } }
+    addBand = { "band", "Bandage" }, addAdr = { "adr", "Adrenaline" }, addBino = { "bino", "Binoculars" },
+    addPan = { "pan", "Frying pan" }, addPack1 = { "pack", "Backpack L1" }, addPack2 = { "pack", "Backpack L2" }, addPack3 = { "pack", "Backpack L3" }, addAid = { "aid", "First Aid" }, addDrink = { "drink", "Energy Drink" }, addSmoke = { "smoke", "Smoke Grenade" }, addFire = { "fire", "Fire Bottle" } }
   if simple[f] ~= nil then return simple[f][1], nil, nil, simple[f][2], it.n end
   for _, k in ipairs({ "Helmet", "Vest", "Boots" }) do
     local lvl = tonumber(string.match(f, "^add" .. k .. "(%d)$") or "")
@@ -3827,7 +3879,7 @@ function bagUi(data)
         T(146, y + 9, 5, grey, (r[5] or "") .. "  " .. math.floor(tonumber(r[3]) or 0) .. "/" .. (r[4] or ""), "R")
         add("P", 61, y + 13, 0.66, active and white or grey, r[10] or "")
         local on, fit = r[8] or "", r[9] or ""
-        for j, place in ipairs({ { "Muzzle", "4" }, { "Grip", "6" }, { "Mag", "5" }, { "Scope", "123" } }) do
+        for j, place in ipairs({ { "Muzzle", "4" }, { "Grip", "6" }, { "Mag", "5" }, { "Scope", "12378" } }) do
           if string.find(fit, "[" .. place[2] .. "]") then
             local x = 40 + (j - 1) * 22
             local a = tonumber(string.match(on, "[" .. place[2] .. "]") or "")
@@ -3912,6 +3964,7 @@ function gunAtt(tap)
 end
 
 function bagTapped(k)
+  if k == "adr" then useAdrenaline() return end
   if k == "aid" or k == "band" or k == "drink" then
     if k == "aid" then useAid() elseif k == "band" then useBandage() else useDrink() end
     camera.bagText = bagUi(bagLines())
@@ -4019,6 +4072,7 @@ function handleItems(dt)
   end
   updateBoost(dt)
   updateUse(dt)
+  updateExtras()
   processWear()
   self.nMed = medkits
   self.nGren = grenades
@@ -13791,6 +13845,15 @@ end
                         listOf(floatArrayOf(0.95f, 0.95f, 0.9f), floatArrayOf(0.9f, 0.25f, 0.2f), floatArrayOf(0.3f, 0.8f, 0.9f))[kind],
                         BR_AMMO.replace("%F%", listOf("addBand", "addAid", "addDrink")[kind]).replace("%N%", if (kind == 0) "5" else "1"))
                 }
+                gearN % 4 == 2 -> {
+                    val kind = (gearN / 4) % 8
+                    val field = listOf("addAtt7", "addAtt8", "addAdr", "addBino", "addPan", "addPack1", "addPack2", "addPack3")[kind]
+                    val title = listOf("6x scope ", "8x scope ", "Adrenaline ", "Binoculars ", "Frying pan ", "Backpack L1 ", "Backpack L2 ", "Backpack L3 ")[kind]
+                    val size = if (kind >= 5) 0.5f else 0.28f
+                    mk(scene, if (kind == 4) Shape.SPHERE else Shape.CUBE, title + gearN, x, y, z, size, if (kind == 4) 0.1f else size, size,
+                        if (kind == 4) floatArrayOf(0.18f, 0.18f, 0.2f) else if (kind >= 5) floatArrayOf(0.35f, 0.42f, 0.25f) else floatArrayOf(0.3f, 0.7f, 0.5f),
+                        BR_AMMO.replace("%F%", field).replace("%N%", "1"))
+                }
                 r < 22 -> mk(scene, Shape.SPHERE, "Flash grenade " + gearN, x, y, z, 0.3f, 0.3f, 0.3f, floatArrayOf(0.98f, 0.96f, 0.7f),
                     BR_AMMO.replace("%F%", "addFlash").replace("%N%", "1"))
                 r < 45 -> mk(scene, Shape.CUBE, "Painkiller " + gearN, x, y, z, 0.22f, 0.3f, 0.22f, floatArrayOf(0.25f, 0.6f, 0.95f),
@@ -13936,6 +13999,7 @@ end
         scene.addButton()?.let { it.name = "Aim"; it.x = 95f; it.y = 50f; it.sx = 0.9f }
         scene.addButton()?.let { it.name = "Grenade"; it.x = 69f; it.y = 91f; it.sx = 0.7f }
         scene.addButton()?.let { it.name = "GunMode"; it.opacity = 0.1f; it.x = 50f; it.y = 73f; it.sx = 0.6f }
+        scene.addButton()?.let { it.name = "Bino"; it.x = 62f; it.y = 70f; it.sx = 0.6f }
         scene.addButton()?.let { it.name = "^G"; it.x = 69f; it.y = 80f; it.sx = 0.45f }
         scene.addButton()?.let { it.name = "^H"; it.x = 31f; it.y = 80f; it.sx = 0.45f }
         scene.addButton()?.let { it.name = "Heal"; it.x = 31f; it.y = 91f; it.sx = 0.7f }
