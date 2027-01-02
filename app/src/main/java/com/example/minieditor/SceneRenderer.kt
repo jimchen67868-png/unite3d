@@ -566,14 +566,28 @@ class SceneRenderer(private val scene: Scene) : GLSurfaceView.Renderer {
                 } else if (uPattern < 6.5) {
                     // plaster: a fine grain
                     shade = 0.93 + 0.1 * hash31(floor(q3 * 14.0)) + 0.04 * hash31(floor(q3 * 3.0));
-                } else {
+                } else if (uPattern < 7.5) {
                     // concrete panels
                     float panel = max(step(fract(st.x / 2.0), 0.012), step(fract(st.y / 1.5), 0.016));
                     shade = (0.9 + 0.12 * hash31(floor(q3 * 5.0))) * (1.0 - 0.3 * panel);
+                } else {
+                    // stone: big blotches, fine grain and dark cracks
+                    float big = vnoise(vW * 2.3);
+                    float fine = vnoise(vW * 11.0);
+                    float crack = 1.0 - smoothstep(0.0, 0.07, abs(vnoise(vW * 3.7 + 5.0) - 0.5));
+                    shade = (0.62 + 0.55 * big + 0.3 * fine) * (1.0 - 0.35 * crack);
                 }
                 // far away the fine detail would only shimmer, so fade it out
                 float detailK = 1.0 - smoothstep(25.0, 70.0, length(uEye - vW));
                 base *= mix(1.0, shade, detailK);
+            }
+            if (uTerrain > 0.5) {
+                // ground texture: patches of lighter and darker earth, and grain close by
+                float nearK = 1.0 - smoothstep(20.0, 60.0, length(uEye - vW));
+                float patches = vnoise(vW * 0.35);
+                float grain = vnoise(vW * 4.0) * 0.6 + vnoise(vW * 13.0) * 0.4;
+                base *= 0.84 + 0.32 * patches;
+                base *= mix(1.0, 0.72 + 0.56 * grain, nearK);
             }
             vec3 c = base * light + spec * uSpec + base * uEmit;
             float alpha = uColor.a;
