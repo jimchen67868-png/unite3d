@@ -49,6 +49,14 @@ function near(o)
   return dx * dx + dz * dz < 25 and math.abs(o.y - self.y) < 3.5
 end
 
+function doorSound()
+  local p = find("Player")
+  if p == nil then return end
+  local dx, dy, dz = self.x - p.x, self.y - p.y, self.z - p.z
+  local k = 1 - math.sqrt(dx * dx + dy * dy + dz * dz) / 30
+  if k > 0 then playSound("door", 0.6 * k * k, 0.95 + math.random() * 0.1) end
+end
+
 function update(dt)
   if game ~= nil and (game.rev or 0) ~= (botRev or 0) then
     botRev = game.rev
@@ -66,7 +74,7 @@ function update(dt)
     manualT = 25
     if manualOpen then want = 1 else want = 0 end
     self.netState = want
-    playSound("door", 0.6, 0.95 + math.random() * 0.1)
+    doorSound()
     checkT = 0.3
     -- the other players in a multiplayer game see the door open or close too
     if net ~= nil and net.active and doorIdx > 0 then net.sendR("O," .. doorIdx .. "," .. want) end
@@ -78,7 +86,7 @@ function update(dt)
     manual = true
     manualOpen = st == 1
     manualT = 25
-    if want ~= st then playSound("door", 0.6, 0.95 + math.random() * 0.1) end
+    if want ~= st then doorSound() end
     want = st
     self.netState = st
     checkT = 0.3
@@ -122,7 +130,7 @@ function update(dt)
     if n or (manual and manualOpen) then target = 1 end
     if target ~= want then
       want = target
-      playSound("door", 0.6, 0.95 + math.random() * 0.1)
+      doorSound()
     end
   end
   -- only move while it is opening or closing (a door that is settled costs nothing)
@@ -1920,6 +1928,13 @@ function updateRemote(r, dt)
 end
 
 -- which ear: -1 = left ... 1 = right, from where you look
+-- how loud something at (x, z) is for you: 1 next to you, 0 at "range" metres and farther
+function hear(x, z, range)
+  local dx, dz = x - self.x, z - self.z
+  local k = math.max(0, 1 - math.sqrt(dx * dx + dz * dz) / range)
+  return k * k
+end
+
 function panToMe(x, z)
   local lx, lz = camera.fx or 0, camera.fz or -1
   local ll = math.sqrt(lx * lx + lz * lz)
@@ -1992,9 +2007,9 @@ function remoteShot(id, f)
   local hx, hz = ox - self.x, oz - self.z
   local d = math.sqrt(hx * hx + hz * hz)
   if rocket then
-    playSound("boom", math.max(0.1, 0.8 - d / 110), 1.7, panToMe(ox, oz))
+    playSound("boom", 0.8 * hear(ox, oz, 130), 1.7, panToMe(ox, oz))
   else
-    playSound("shot", math.max(0.1, 0.9 - d / 90), 0.9 + math.random() * 0.2, panToMe(ox, oz))
+    playSound("shot", 0.9 * hear(ox, oz, 100), 0.9 + math.random() * 0.2, panToMe(ox, oz))
   end
   muzzleFlash(ox, oy, oz)
   local ok, b = pcall(spawn, "cube", ox + dx * 0.9, oy + dy * 0.9, oz + dz * 0.9)
@@ -2320,7 +2335,7 @@ function remoteShell(f)
   if x == nil or y == nil or z == nil then return end
   local vx, vy, vz = tonumber(f[4]) or 0, tonumber(f[5]) or 0, tonumber(f[6]) or 0
   local hx, hz = x - self.x, z - self.z
-  playSound("boom", math.max(0.1, 0.9 - math.sqrt(hx * hx + hz * hz) / 110), 1.4, panToMe(x, z))
+  playSound("boom", 0.9 * hear(x, z, 130), 1.4, panToMe(x, z))
   muzzleFlash(x, y, z)
   local ok, s = pcall(spawn, "sphere", x, y, z)
   if not ok then return end
@@ -6226,7 +6241,7 @@ end
 -- (also after he leaves the flames; water puts it out)
 function fireBurst(x, y, z)
   fireList[#fireList + 1] = { x = x, y = y, z = z, t = 10, e = 0, d = 0.3 }
-  playSound("boom", 0.6, 1.4)
+  playSound("boom", 0.6 * hear(x, z, 60), 1.4, panToMe(x, z))
   for k = 1, 10 do
     local fl = puff(x + (math.random() - 0.5) * 3, y + 0.3, z + (math.random() - 0.5) * 3, 1, 0.5, 0.1, 1.1, 1.0, 0.7, 0.8, 2.2, 0.8)
     if fl ~= nil then fl.emit = 1 end
@@ -6539,7 +6554,7 @@ function explode(x, y, z, R, dmgB, dmgP, fromBot)
   dmgP = dmgP or 100
   -- the blast is told to the other phones: yours, and (on the host) the ones of the soldiers; one that came from another phone is not told again
   if mpOn and not mpNetBlast and (not fromBot or net.isHost) then net.sendR("X," .. mpr2(x) .. "," .. mpr2(y) .. "," .. mpr2(z) .. "," .. R .. "," .. dmgP .. "," .. (net.isHost and dmgB or 0)) end
-  playSound("boom", 1, 0.9 + math.random() * 0.2)
+  playSound("boom", hear(x, z, 150), 0.9 + math.random() * 0.2, panToMe(x, z))
   -- the vehicles near the blast take damage (full in the middle, less and less out to the edge)
   for i = 1, #cars do
     local c = cars[i]
@@ -8458,7 +8473,9 @@ function botFire(g, w, dx, dz, d)
   local l = math.sqrt(dx * dx + dy * dy + dz * dz) + 0.001
   local fx0, fy0, fz0 = dx / l, dy / l, dz / l
   local ox, oy, oz = self.x + fx0 * 1.2, self.y + 0.4 + fy0 * 1.2, self.z + fz0 * 1.2
-  local vol = math.max(0.1, w.vol - d / 90)
+  local px, pz = self.x - player.x, self.z - player.z
+  local near = math.max(0, 1 - math.sqrt(px * px + pz * pz) / 100)
+  local vol = w.vol * near * near
   if suppOn and g == guns[1] then vol = vol * 0.35 end
   playSound("shot", vol, w.pitch * (0.97 + math.random() * 0.06), panTo(self.x, self.z))
   muzzleFlash(ox, oy, oz)
@@ -8538,7 +8555,9 @@ function launchRocket(dx, dy, dz, ox, oy, oz)
   s.o0x = s.x
   s.o0z = s.z
   bullets[#bullets + 1] = s
-  playSound("boom", 0.8, 1.7, panTo(self.x, self.z))
+  local px, pz = self.x - player.x, self.z - player.z
+    local near = math.max(0, 1 - math.sqrt(px * px + pz * pz) / 130)
+    playSound("boom", 0.8 * near * near, 1.7, panTo(self.x, self.z))
   for i = 1, 6 do
     local bx = ox - dx * (0.6 + i * 0.35) + (math.random() - 0.5) * 0.5
     local by = oy - dy * (0.6 + i * 0.35) + (math.random() - 0.5) * 0.4
