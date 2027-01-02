@@ -13877,39 +13877,27 @@ end
                 rocks++
                 val r = 0.8f + rnd.nextFloat() * 1.1f        // half the width
                 val tall = 1.1f + rnd.nextFloat() * 1.4f     // what stands out of the ground
-                // a boulder: a few tilted blocks pushed into each other, each a slightly different stone colour
-                for (n in 0 until 4) {
-                    val part = if (n == 0) 1f else 0.5f + rnd.nextFloat() * 0.25f
-                    val a = rnd.nextFloat() * 6.28f
-                    val off = if (n == 0) 0f else r * 0.65f
-                    val o = scene.add(Shape.CUBE, null, "Rock " + rocks + "-" + n)
-                    o.x = rx + Math.cos(a.toDouble()).toFloat() * off
-                    o.z = rz + Math.sin(a.toDouble()).toFloat() * off
-                    o.y = h + tall * 0.2f * part
-                    o.sx = r * 1.35f * part; o.sy = tall * 0.95f * part; o.sz = r * 1.15f * part
-                    o.rx = rnd.nextFloat() * 40f - 20f; o.ry = rnd.nextFloat() * 360f; o.rz = rnd.nextFloat() * 40f - 20f
-                    val g = 0.34f + rnd.nextFloat() * 0.14f
-                    o.color = floatArrayOf(g * 1.05f, g, g * 0.9f)
-                    o.pattern = 8      // the stone texture
-                }
+                // a boulder: tree shape 2 of the renderer (irregular, flat faces, stone texture)
+                val o = scene.addTree(2)
+                o.name = "Rock " + rocks
+                o.x = rx; o.z = rz; o.y = h - tall * 0.2f
+                o.sx = r * 2.2f; o.sy = tall * 1.25f; o.sz = r * 1.9f
+                o.ry = rnd.nextFloat() * 360f
+                val g = 0.36f + rnd.nextFloat() * 0.12f
+                o.color = floatArrayOf(g * 1.05f, g, g * 0.9f)
                 // the same list as the trunks: it stops you, soldiers, vehicles and bullets
                 treeLua.append(String.format(java.util.Locale.US, "{%.1f,%.1f,%.2f,%.2f,%.2f},", rx, rz, h, r * 0.85f, tall))
             } else {
                 bushes++
                 val w = 1.4f + rnd.nextFloat() * 1.2f
-                // a bush is the leafy top of a small tree, with the stem in the ground
-                for (n in 0 until 2) {
-                    val o = scene.addTree(0)
-                    o.name = "Bush " + bushes + "-" + n
-                    o.x = rx + (if (n == 0) 0f else w * 0.45f)
-                    o.z = rz + (if (n == 0) 0f else w * 0.2f)
-                    val tall = if (n == 0) 2.2f else 1.6f
-                    o.y = h - tall * 0.42f
-                    o.sx = w * (if (n == 0) 1.3f else 1f); o.sy = tall; o.sz = o.sx
-                    o.ry = rnd.nextFloat() * 360f
-                    o.color = floatArrayOf(0.27f, 0.42f + rnd.nextFloat() * 0.1f, 0.17f)
-                    o.shadow = false
-                }
+                // a bush: tree shape 3, a low dome of leaves
+                val o = scene.addTree(3)
+                o.name = "Bush " + bushes
+                o.x = rx; o.z = rz; o.y = h - 0.15f
+                o.sx = w * 1.5f; o.sy = 1.7f; o.sz = w * 1.5f
+                o.ry = rnd.nextFloat() * 360f
+                o.color = floatArrayOf(0.27f, 0.42f + rnd.nextFloat() * 0.1f, 0.17f)
+                o.shadow = false
             }
         }
 

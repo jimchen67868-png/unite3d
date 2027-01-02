@@ -110,9 +110,44 @@ object Veg {
         addV(o, c[0], c[1], c[2], nx, ny, nz)
     }
 
+    /** A boulder (type 2): a ball pushed far in and out, with flat faces and a flat underside. */
+    private fun boulder(o: ArrayList<Float>) {
+        val d = Meshes.sphereData()
+        fun point(i: Int): FloatArray {
+            val x = d[i + 3]; val y = d[i + 4]; val z = d[i + 5]
+            // broad lobes and sharper knobs; the same direction always gives the same point, so there are no holes
+            val n = 1f + 0.24f * sin(x * 3.1f + 1.3f) * sin(z * 2.7f + y * 2f) + 0.14f * sin(x * 7.3f + y * 5.1f) * cos(z * 6.7f)
+            return floatArrayOf(x * 0.42f * n, maxOf(0f, 0.42f + y * 0.5f * n), z * 0.42f * n)
+        }
+        var i = 0
+        while (i + 17 < d.size) {
+            faceOut(o, point(i), point(i + 6), point(i + 12))
+            i += 18
+        }
+    }
+
+    /** A bush (type 3): many small pointed leaves sticking out of a low dome. */
+    private fun bush(o: ArrayList<Float>) {
+        for (k in 0 until 260) {
+            val a = k * 2.39996f                               // golden angle: evenly spread
+            val up = (k + 0.5f) / 260f
+            val flat = sqrt(1f - up * up)
+            val reach = 0.25f + 0.2f * hash(k.toFloat(), 2f, 5f)
+            val x = cos(a) * flat * reach
+            val z = sin(a) * flat * reach
+            val y = 0.15f + up * reach * 1.7f
+            val s = 0.07f + 0.05f * hash(k.toFloat(), 7f, 1f)
+            val side = floatArrayOf(-sin(a) * s * 0.5f, 0f, cos(a) * s * 0.5f)
+            faceOut(o, floatArrayOf(x - side[0], y, z - side[2]), floatArrayOf(x + side[0], y, z + side[2]),
+                floatArrayOf(x * 1.3f, y + s, z * 1.3f))
+        }
+    }
+
     fun trunk(type: Int): FloatArray {
         val o = ArrayList<Float>()
-        if (type == 1) {
+        if (type >= 2) {
+            taper(o, 0.03f, 0.01f, 0f, 0.25f, 5)       // a short stem, hidden inside
+        } else if (type == 1) {
             taper(o, 0.065f, 0.05f, 0f, 0.06f, 8)       // root flare
             taper(o, 0.05f, 0.016f, 0.06f, 0.96f, 8)
         } else {
@@ -127,7 +162,11 @@ object Veg {
 
     fun crown(type: Int): FloatArray {
         val o = ArrayList<Float>()
-        if (type == 1) {
+        if (type == 2) {
+            boulder(o)
+        } else if (type == 3) {
+            bush(o)
+        } else if (type == 1) {
             // six tiers of ragged, drooping branches
             val tiers = 6
             for (k in 0 until tiers) {

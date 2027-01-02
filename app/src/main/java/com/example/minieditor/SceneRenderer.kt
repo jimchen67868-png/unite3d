@@ -138,9 +138,9 @@ class SceneRenderer(private val scene: Scene) : GLSurfaceView.Renderer {
     private val shTmpMap = FloatArray(SH * SH)
     private lateinit var fireMesh: Mesh
     private lateinit var smokeMesh: Mesh
-    private val treeTrunk = arrayOfNulls<Mesh>(2)
-    private val treeCrown = arrayOfNulls<Mesh>(2)
-    private val treeAll = arrayOfNulls<Mesh>(2)
+    private val treeTrunk = arrayOfNulls<Mesh>(4)
+    private val treeCrown = arrayOfNulls<Mesh>(4)
+    private val treeAll = arrayOfNulls<Mesh>(4)
     private val grassCache = HashMap<SceneObject, Pair<String, Mesh>>()
     private val photoAspect = HashMap<String, Float>()
     private var skyLit = 0f
@@ -1113,12 +1113,19 @@ class SceneRenderer(private val scene: Scene) : GLSurfaceView.Renderer {
 
     /** A tree: brown trunk plus a crown in the object's colour. */
     private fun drawTree(o: SceneObject, vpc: FloatArray, sel: SceneObject?) {
-        val t = o.pattern.coerceIn(0, 1)
+        val t = o.pattern.coerceIn(0, 3)
         Matrix.setIdentityM(model, 0)
         Matrix.translateM(model, 0, o.x, o.y, o.z)
         Matrix.rotateM(model, 0, o.ry, 0f, 1f, 0f)
         Matrix.scaleM(model, 0, o.sx, o.sy, o.sz)
         setPlain(0.1f, 0.2f)
+        if (t == 2) {
+            // a boulder: stone texture, no trunk, no leaves and no wind
+            GLES20.glUniform1f(uPattern, 8f)
+            GLES20.glUniform3f(uObjScale, o.sx, o.sy, o.sz)
+            drawMesh(crownMesh(t), vpc, model, if (hl(o, sel)) floatArrayOf(0.8f, 0.8f, 0.6f) else o.color, true)
+            return
+        }
         if (windStr > 0.001f) {
             // wind pushes the top of the tree; worked out in the tree's own (rotated, scaled) space
             val ry = Math.toRadians(o.ry.toDouble())
@@ -1574,7 +1581,7 @@ class SceneRenderer(private val scene: Scene) : GLSurfaceView.Renderer {
         for (o in casters) {
             val md = o.model
             val data: FloatArray = when {
-                o.shape == Shape.TREE -> shTreeData.getOrPut(o.pattern.coerceIn(0, 1)) { Veg.both(o.pattern.coerceIn(0, 1)) }
+                o.shape == Shape.TREE -> shTreeData.getOrPut(o.pattern.coerceIn(0, 3)) { Veg.both(o.pattern.coerceIn(0, 3)) }
                 md != null -> md.data
                 // a mirror is a flat pane, but for light it is a thin solid box
                 o.shape == Shape.MIRROR -> shShapeData.getOrPut(Shape.CUBE) { Meshes.dataFor(Shape.CUBE) ?: FloatArray(0) }
@@ -1966,7 +1973,7 @@ class SceneRenderer(private val scene: Scene) : GLSurfaceView.Renderer {
 
     private fun meshFor(o: SceneObject): Mesh {
         if (o.shape == Shape.TERRAIN) return terrainMeshFor(o)
-        if (o.shape == Shape.TREE) return treeAllMesh(o.pattern.coerceIn(0, 1))
+        if (o.shape == Shape.TREE) return treeAllMesh(o.pattern.coerceIn(0, 3))
         val md = o.model
         return if (md != null) modelMeshes.getOrPut(md.key) { Mesh(md.data, GLES20.GL_TRIANGLES, ModelLoader.colorsOf(md.data)) }
         else meshes.getValue(o.shape)
