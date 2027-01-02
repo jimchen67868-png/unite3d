@@ -374,6 +374,9 @@ end
             hIdx = i
             lastCount = -1
             editor.refresh()
+            // a loaded scene is not written back letter for letter: keep what it looks like now,
+            // or the next check takes it for a new edit and throws the redo steps away
+            history[i] = scene.toJson()
         } catch (e: Throwable) {
             toast("Undo failed: " + e.message)
         }
