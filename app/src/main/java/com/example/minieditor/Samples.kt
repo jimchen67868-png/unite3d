@@ -5466,7 +5466,6 @@ function bulletVsVehicles(b, ox, oy, oz, dist)
             local tire = false
             if vehKind(c) == "car" then tire = tireShot(c, lx, ly, lz, px, py, pz, ux, uy, uz) end
             if tire then dmg = dmg * 0.4 else glassShot(c, lx, ly, px, py, pz, ux, uy, uz) end
-            camera.hit = 1
             hurtVehicle(c, dmg)
             return true
           end
@@ -6595,7 +6594,7 @@ function explode(x, y, z, R, dmgB, dmgP, fromBot)
           e.lastAttacker = blastBy
           e.hitByPlayer = false
         end
-        camera.hit = (e.hp <= 0) and 2 or 1
+        if not fromBot then camera.hit = (e.hp <= 0) and 2 or 1 end      -- only your own blast marks your aim
         if e.hp <= 0 then
           log("Enemy blown up!  " .. countAlive() .. " left")
         else
