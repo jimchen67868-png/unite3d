@@ -3665,6 +3665,22 @@ function duck()
   end
 end
 
+-- nobody walks through a tree trunk
+function stopAtTrees()
+  for _, t in ipairs(TREES or {}) do
+    local dx, dz = self.x - t[1], self.z - t[2]
+    local r = t[4] + 0.35
+    if dx > -r and dx < r and dz > -r and dz < r and self.y - self.sy / 2 < t[3] + t[5] then
+      local d2 = dx * dx + dz * dz
+      if d2 < r * r then
+        local d = math.sqrt(d2)
+        if d < 0.01 then dx, dz, d = 1, 0, 1 end
+        self.x, self.z = t[1] + dx / d * r, t[2] + dz / d * r
+      end
+    end
+  end
+end
+
 function updateDuck(dt)
   if duckT <= 0 then return end
   duckT = duckT - dt
@@ -4093,6 +4109,7 @@ function handleItems(dt)
   updateBoost(dt)
   updateUse(dt)
   updateDuck(dt)
+  if self.car == nil and not self.dead then stopAtTrees() end
   updateExtras()
   processWear()
   self.nMed = medkits
@@ -7969,6 +7986,22 @@ function botPose(dt, moving, aiming, foe, swimming)
   end
 end
 
+-- nobody walks through a tree trunk
+function botAtTrees()
+  for _, t in ipairs(player ~= nil and player.trees or {}) do
+    local dx, dz = self.x - t[1], self.z - t[2]
+    local r = t[4] + 0.35
+    if dx > -r and dx < r and dz > -r and dz < r and self.y - self.sy / 2 < t[3] + t[5] then
+      local d2 = dx * dx + dz * dz
+      if d2 < r * r then
+        local d = math.sqrt(d2)
+        if d < 0.01 then dx, dz, d = 1, 0, 1 end
+        self.x, self.z = t[1] + dx / d * r, t[2] + dz / d * r
+      end
+    end
+  end
+end
+
 function botStep(sp)
   stepAcc = stepAcc + sp
   if stepAcc < 1.5 then return end
@@ -9630,6 +9663,7 @@ function update(dt)
   if botStance == 1 then sp = sp * 0.55 elseif botStance == 2 then sp = sp * 0.28 end
   self.x = self.x + mx * sp * dt
   self.z = self.z + mz * sp * dt
+  botAtTrees()
 
   if swimming then
     self.vy = 0
@@ -13817,7 +13851,7 @@ end
             val tr = scene.addTree(ttype)
             val k = 0.8f + rnd.nextFloat() * 0.6f
             tr.x = tx; tr.z = tz; tr.y = th - 0.05f
-            tr.sx = 3.4f * k; tr.sy = 6f * k; tr.sz = 3.4f * k      // big trees: the trunk is cover
+            tr.sx = 5.5f * k; tr.sy = 11f * k; tr.sz = 5.5f * k      // big trees: the trunk is cover
             tr.ry = rnd.nextFloat() * 360f
             trees++
             val trR = (if (ttype == 1) 0.06f else 0.09f) * tr.sx + 0.06f
