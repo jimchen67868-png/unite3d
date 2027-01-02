@@ -219,6 +219,9 @@ MAXWEAPONS = 2
 MAXGREN = 5
 MAXMED = 4
 MAXPAIN = 4
+MAXBAND = 10
+MAXAID = 3
+MAXDRINK = 4
 -- the armor like PUBG: level 1 / 2 / 3 takes 30% / 40% / 55% off a hit on that part of the body and wears out (durability).
 -- helmet = the head, vest = the chest and stomach, boots = the legs
 ARMKINDS = { "helmet", "vest", "boots" }
@@ -314,6 +317,7 @@ function start()
   camNow = camWant
   flashes = 2
   painkillers = 1
+  bandages, aids, drinks = 2, 1, 1
   boost = 0
   painT = 0
   arm = { helmet = { lvl = 0, dur = 0 }, vest = { lvl = 0, dur = 0 }, boots = { lvl = 0, dur = 0 } }
@@ -447,6 +451,7 @@ function giveStartKit()
   fires = 2
   flashes = 2
   painkillers = 1
+  bandages, aids, drinks = 2, 1, 1
   medkits = 1
   boost = 0
   nadeType = 1
@@ -582,11 +587,9 @@ function publishHud()
   if self.dead then h.hp = 0 end
   h.boost = boost or 0
   h.meds = medkits
-  h.healName = "Med"
-  if healType == 2 then
-    h.meds = painkillers
-    h.healName = "Pain"
-  end
+  local healNames, healCounts = healItems()
+  h.healName = healNames[healType]
+  h.meds = healCounts[healType]
   h.nadeName = ({ "Frag", "Smoke", "Fire", "Flash" })[nadeType]
   h.nades = nadeCount(nadeType)
   -- helmet and vest: level 0 to 3, and what is left of it (percent)
@@ -619,7 +622,8 @@ function publishHud()
   h.list = ""
   if time < pickUntil then
     h.pick = pickKind
-    local names, counts, sel = { "Med", "Pain" }, { medkits, painkillers }, healType
+    local names, counts = healItems()
+    local sel = healType
     if pickKind == "G" then
       names, counts, sel = { "Frag", "Smoke", "Fire", "Flash" }, { grenades, smokes, fires, flashes }, nadeType
     end
@@ -1467,6 +1471,9 @@ function collectLoot()
     self.addPain = 0
     log("Painkillers: " .. painkillers .. ". Tap HEAL to take one")
   end
+  if self.addBand ~= nil then bandages = math.min(MAXBAND, (bandages or 0) + self.addBand); self.addBand = nil end
+  if self.addAid ~= nil then aids = math.min(MAXAID, (aids or 0) + self.addAid); self.addAid = nil end
+  if self.addDrink ~= nil then drinks = math.min(MAXDRINK, (drinks or 0) + self.addDrink); self.addDrink = nil end
   for i = 1, 3 do
     local kind = ARMKINDS[i]
     for lv = 1, 3 do
@@ -1508,9 +1515,9 @@ function useMedkit()
     log("Your health is full")
   else
     medkits = medkits - 1
-    self.hp = math.min(100, self.hp + 40)
+    self.hp = 100
     playSound("pickup", 0.8)
-    log("Medkit used +40 HP  (" .. math.floor(self.hp) .. ").  Medkits left: " .. medkits)
+    log("Medkit used: full health.  Medkits left: " .. medkits)
   end
 end
 
@@ -3224,16 +3231,51 @@ end
 function cycleHeal()
   pickKind = "H"
   pickUntil = time + 3
-  healType = healType % 2 + 1
-  if healType == 1 then log("Heal: medkit (" .. medkits .. " left)") else log("Heal: painkiller (" .. painkillers .. " left)") end
+  healType = healType % 5 + 1
+  local names, counts = healItems()
+  log("Heal: " .. names[healType] .. " (" .. counts[healType] .. " left)")
   playSound("pin", 0.3, 1.5)
+end
+
+function healItems()
+  return { "Med", "FirstAid", "Bandage", "Pain", "Energy" }, { medkits, aids or 0, bandages or 0, painkillers, drinks or 0 }
+end
+
+function useBandage()
+  if (bandages or 0) <= 0 then log("No bandage in the bag") return end
+  if self.hp >= 75 then log("A bandage only heals up to 75") return end
+  bandages = bandages - 1
+  self.hp = math.min(75, self.hp + 15)
+  playSound("pickup", 0.8)
+end
+
+function useAid()
+  if (aids or 0) <= 0 then log("No first aid kit in the bag") return end
+  if self.hp >= 75 then log("First aid only heals up to 75") return end
+  aids = aids - 1
+  self.hp = 75
+  playSound("pickup", 0.8)
+end
+
+function useDrink()
+  if (drinks or 0) <= 0 then log("No energy drink in the bag") return end
+  if boost >= 100 then log("Your boost is full") return end
+  drinks = drinks - 1
+  boost = math.min(100, boost + 40)
+  playSound("pickup", 0.8, 1.3)
 end
 
 function healButton()
   if painT > 0 then
     log("You are taking a painkiller...")
   elseif healType == 2 then
+    useAid()
+  elseif healType == 3 then
+    useBandage()
+  elseif healType == 4 then
     usePainkiller()
+  elseif healType == 5 then
+    useDrink()
   else
     useMedkit()
   end
@@ -3346,6 +3388,9 @@ function bagLines()
     used = used + math.floor(c * 0.25)
   end
   t[#t + 1] = "G|" .. grenades .. "|" .. MAXGREN
+  for _, x in ipairs({ { "First Aid", aids or 0, "aid" }, { "Bandage", bandages or 0, "band" }, { "Energy Drink", drinks or 0, "drink" } }) do
+    t[#t + 1] = "X|" .. x[1] .. "|" .. x[2] .. "|" .. x[3]
+  end
   t[#t + 1] = "M|" .. medkits .. "|" .. MAXMED
   t[#t + 1] = "F|" .. flashes .. "|" .. MAXGREN
   local pu = 0
@@ -3429,6 +3474,9 @@ function hasRoom(kind, key, lvl)
   if kind == "flash" then return flashes < MAXGREN end
   if kind == "med" then return medkits < MAXMED end
   if kind == "pain" then return painkillers < MAXPAIN end
+  if kind == "band" then return (bandages or 0) < MAXBAND end
+  if kind == "aid" then return (aids or 0) < MAXAID end
+  if kind == "drink" then return (drinks or 0) < MAXDRINK end
   if kind == "helmet" or kind == "vest" or kind == "boots" then
     local a = arm[kind]
     return lvl > a.lvl or a.dur <= 0      -- yellow only for a better one; lower or the same level is grey
@@ -3458,7 +3506,8 @@ function mapKind(it)
   local ammo = { addR556 = "r556", addR9 = "r9", addG12 = "g12", addR762 = "r762", addRkt = "rkt" }
   if ammo[f] ~= nil then return "ammo", ammo[f], nil, AMMONAMES[ammo[f]], it.n end
   local simple = { addMed = { "med", "Medkit" }, addGren = { "gren", "Frag Grenade" }, addPain = { "pain", "Painkiller" },
-    addFlash = { "flash", "Flash Grenade" }, addSmoke = { "smoke", "Smoke Grenade" }, addFire = { "fire", "Fire Bottle" } }
+    addFlash = { "flash", "Flash Grenade" },
+    addBand = { "band", "Bandage" }, addAid = { "aid", "First Aid" }, addDrink = { "drink", "Energy Drink" }, addSmoke = { "smoke", "Smoke Grenade" }, addFire = { "fire", "Fire Bottle" } }
   if simple[f] ~= nil then return simple[f][1], nil, nil, simple[f][2], it.n end
   for _, k in ipairs({ "Helmet", "Vest", "Boots" }) do
     local lvl = tonumber(string.match(f, "^add" .. k .. "(%d)$") or "")
@@ -3764,6 +3813,8 @@ function bagUi(data)
       ti = ti + 1
       local on = r[3] == "1"
       if on or (tonumber(r[4]) or 0) > 0 then items[#items + 1] = { r[2], on and "ON" or r[4], "t" .. ti, "x" .. ti, ti } end
+    elseif k == "X" then
+      if (tonumber(r[3]) or 0) > 0 then items[#items + 1] = { r[2], r[3], r[4], "" } end
     elseif k == "C" then
       used, total = r[2], r[3]
     end
@@ -3777,13 +3828,13 @@ function bagUi(data)
     R(x, y, 51, 18, "FFD6D9DC")
     T(x + 2, y + 7, 4.6, black, it[1])
     T(x + 2, y + 15.5, 6, black, it[2])
-    drop(it[4], x + 34, y + 9)
+    if it[4] ~= "" then drop(it[4], x + 34, y + 9) end
     if it[3] ~= "" then H(it[3], x, y, 51, 18) end
     local targets = ""
     if it[5] ~= nil then      -- an attachment goes onto a gun
       for _, g in ipairs(guns) do targets = targets .. "g" .. g[1] .. it[5] .. "@37," .. g[2] .. ",113,47=let go: PUT ON GUN;" end
     end
-    add("D", x, y, 51, 18, it[1], targets .. it[4] .. "!@150,0,110,150=let go: DROP")
+    if it[4] ~= "" then add("D", x, y, 51, 18, it[1], targets .. it[4] .. "!@150,0,110,150=let go: DROP") end
   end
   for i = #fitted, 1, -1 do table.insert(t, 2, fitted[i]) end
   return table.concat(t, "\n")
@@ -3817,6 +3868,11 @@ function gunAtt(tap)
 end
 
 function bagTapped(k)
+  if k == "aid" or k == "band" or k == "drink" then
+    if k == "aid" then useAid() elseif k == "band" then useBandage() else useDrink() end
+    camera.bagText = bagUi(bagLines())
+    return
+  end
   local c = string.sub(k, 1, 1)
   if c == "g" or c == "h" then
     gunAtt(k)
@@ -13684,6 +13740,12 @@ end
             val r = rnd.nextInt(100)
             val lvl = if (rnd.nextInt(100) < 55) 1 else if (rnd.nextInt(100) < 78) 2 else 3
             val o = when {
+                gearN % 4 == 0 -> {
+                    val kind = (gearN / 4) % 3
+                    mk(scene, Shape.CUBE, listOf("Bandage ", "First aid ", "Energy drink ")[kind] + gearN, x, y, z, 0.25f, 0.25f, 0.25f,
+                        listOf(floatArrayOf(0.95f, 0.95f, 0.9f), floatArrayOf(0.9f, 0.25f, 0.2f), floatArrayOf(0.3f, 0.8f, 0.9f))[kind],
+                        BR_AMMO.replace("%F%", listOf("addBand", "addAid", "addDrink")[kind]).replace("%N%", if (kind == 0) "5" else "1"))
+                }
                 r < 22 -> mk(scene, Shape.SPHERE, "Flash grenade " + gearN, x, y, z, 0.3f, 0.3f, 0.3f, floatArrayOf(0.98f, 0.96f, 0.7f),
                     BR_AMMO.replace("%F%", "addFlash").replace("%N%", "1"))
                 r < 45 -> mk(scene, Shape.CUBE, "Painkiller " + gearN, x, y, z, 0.22f, 0.3f, 0.22f, floatArrayOf(0.25f, 0.6f, 0.95f),
