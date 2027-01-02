@@ -6381,6 +6381,13 @@ function smokeBurst(x, y, z)
 end
 
 function updateSmoke(dt)
+  local bursts = self.botBursts      -- grenades that soldiers threw
+  if bursts ~= nil then
+    self.botBursts = nil
+    for _, b in ipairs(bursts) do
+      if b[1] == 2 then smokeBurst(b[2], b[3], b[4]) elseif b[1] == 3 then fireBurst(b[2], b[3], b[4]) else flashBurst(b[2], b[3], b[4]) end
+    end
+  end
   for i = #smokeList, 1, -1 do
     local c = smokeList[i]
     c.t = c.t - dt
@@ -8891,9 +8898,10 @@ function tryNade(d, dx, dz)
   o.vz = dz / T
   o.vy = (((foe or player).y + 0.2) - (self.y + 1.1) + 0.5 * world.gravity * T * T) / T
   o.fuse = 2.6
+  o.nk = 1      -- soldiers throw frag grenades only
   nades[#nades + 1] = o
   if net ~= nil and net.active and net.isHost then
-    net.sendR("G," .. r2(o.x) .. "," .. r2(o.y) .. "," .. r2(o.z) .. "," .. r2(o.vx) .. "," .. r2(o.vy) .. "," .. r2(o.vz) .. ",1," .. r2(o.fuse))
+    net.sendR("G," .. r2(o.x) .. "," .. r2(o.y) .. "," .. r2(o.z) .. "," .. r2(o.vx) .. "," .. r2(o.vy) .. "," .. r2(o.vz) .. "," .. o.nk .. "," .. r2(o.fuse))
   end
   ng = ng - 1
   nadeT = 7 + math.random() * 6
@@ -8923,7 +8931,12 @@ function updateNades(dt)
     o.y = ny
     o.z = nz
     if o.fuse <= 0 then
-      sendBlast(o.x, o.y + 0.2, o.z, 10, 200, 100 * cfgv("botBlast", BOT_BLAST))
+      if (o.nk or 1) == 1 then
+        sendBlast(o.x, o.y + 0.2, o.z, 10, 200, 100 * cfgv("botBlast", BOT_BLAST))
+      else      -- smoke, fire and flash burst in the player script, like your own
+        player.botBursts = player.botBursts or {}
+        player.botBursts[#player.botBursts + 1] = { o.nk, o.x, o.y, o.z }
+      end
       destroy(o)
       table.remove(nades, i)
     end
