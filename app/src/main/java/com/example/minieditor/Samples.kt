@@ -3652,7 +3652,26 @@ function canRepair(box, key)
   return (box[key] or 0) == a.lvl and a.lvl > 0 and a.dur < ARMORDEF[key].dur[a.lvl]
 end
 
+-- you bend down for a moment when you take something, like PUBG
+duckT = 0
+
+function duck()
+  if self.car == nil and stance == 0 then
+    stance = 1
+    duckT = 0.5
+  elseif duckT > 0 then
+    duckT = 0.5
+  end
+end
+
+function updateDuck(dt)
+  if duckT <= 0 then return end
+  duckT = duckT - dt
+  if duckT <= 0 and stance == 1 then stance = 0 end
+end
+
 function takeLoot(box, key)
+  duck()
   if string.sub(key, 1, 1) == "@" then
     local it = (self.mapItems or {})[string.sub(key, 2)]
     if it == nil then return end
@@ -4072,6 +4091,7 @@ function handleItems(dt)
   end
   updateBoost(dt)
   updateUse(dt)
+  updateDuck(dt)
   updateExtras()
   processWear()
   self.nMed = medkits
