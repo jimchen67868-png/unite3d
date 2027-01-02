@@ -7723,7 +7723,7 @@ end
 
 -- the floor of a stair under a soldier's feet
 function botStair()
-  local feet = self.y - 0.9
+  local feet = self.y - self.sy / 2
   for _, st in ipairs(player.stairs or {}) do
     if self.x >= st.x0 and self.x <= st.x1 and self.z >= st.z0 and self.z <= st.z1 then
       local k
@@ -7732,11 +7732,49 @@ function botStair()
       k = math.max(0, math.min(st.n, k))
       local f = st.base + k * st.rise
       if math.abs(f - feet) < 0.8 and (f > feet - 0.02 or not self.grounded) then
-        self.y = f + 0.9
+        self.y = f + self.sy / 2
         self.vy = 0
         return
       end
     end
+  end
+end
+
+-- ===== soldiers crouch and lie down in a fight (outside, not swimming) =====
+botStance = 0
+stanceT = 0
+BOT_SY = { [0] = 1.8, [1] = 1.2, [2] = 0.5 }
+
+function botPose(dt, moving, aiming, foe, swimming)
+  stanceT = stanceT - dt
+  if swimming or not aiming or foe == nil or houseOf(self.x, self.y, self.z) ~= nil then
+    botStance = 0
+  elseif stanceT <= 0 then
+    stanceT = 2 + math.random() * 3
+    local dx, dz = foe.x - self.x, foe.z - self.z
+    local far = dx * dx + dz * dz > 30 * 30
+    local r = math.random()
+    if far and r < 0.35 then botStance = 2 elseif r < 0.65 then botStance = 1 else botStance = 0 end
+  end
+  -- the hit box gets lower with him, the feet stay on the ground
+  local old = self.sy
+  local new = old + (BOT_SY[botStance] - old) * math.min(1, dt * 9)
+  self.sy = new
+  self.y = self.y + (new - old) / 2
+  if botStance == 1 then
+    local st = 0
+    if moving then st = 6 * math.sin(walkT) end
+    P.legL.swing = 55 + st
+    P.legR.swing = 55 - st
+    if P.shinL ~= nil then P.shinL.swing = -96 - st; P.shinR.swing = -96 + st end
+  elseif botStance == 2 then
+    local st = 0
+    if moving then st = 8 * math.sin(walkT * 0.7) end
+    P.legL.swing = st
+    P.legR.swing = -st
+    if P.shinL ~= nil then P.shinL.swing = 0; P.shinR.swing = 0 end
+    P.armL.swing = 150
+    P.armR.swing = 150
   end
 end
 
@@ -8808,6 +8846,8 @@ TEAMCOL = { { 0.25, 0.55, 1 }, { 1, 0.3, 0.25 } }
 
 -- he comes back: new health, a new weapon and armor (start() rolls them), and a place near where he began
 function reviveMe()
+  botStance = 0
+  self.sy = 1.8
   keepCrate()
   botUsed = botUsed + 1
   if crate ~= nil then
@@ -9372,6 +9412,7 @@ function update(dt)
 
   local sp = spd
   if swimming then sp = sp * 0.5 elseif self.inWater then sp = sp * 0.6 end
+  if botStance == 1 then sp = sp * 0.55 elseif botStance == 2 then sp = sp * 0.28 end
   self.x = self.x + mx * sp * dt
   self.z = self.z + mz * sp * dt
 
@@ -9423,6 +9464,8 @@ function update(dt)
     end
     walkPose(dt, moving and self.grounded, sp, aiming, pitchUp)
   end
+  botPose(dt, moving, aiming, foe, swimming)
+  if botStance == 2 then leanTo = -88 end
   self.rx = self.rx + (leanTo - self.rx) * math.min(1, dt * 6)
   self.mvSpd = (moving and sp) or 0
   self.mvAim = (aiming and 1) or 0
